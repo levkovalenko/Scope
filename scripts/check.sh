@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run from the repository root. Set CHROMIUM to reuse an existing headless shell.
+set -euo pipefail
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+exe="${CARGO_TARGET_DIR:-target}/release/scope-map"
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked
+python3 tests/verify.py "$exe"
+python3 tests/semantic.py "$exe"
+python3 tests/fixture.py "$tmp/invoice-audit"
+"$exe" "$tmp/invoice-audit" --semantic --base main --html "$tmp/demo.html"
+for suite in browser canvas workbench components; do
+    python3 "tests/$suite.py" "$tmp/demo.html" ${CHROMIUM:+"$CHROMIUM"}
+done
