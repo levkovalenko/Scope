@@ -74,7 +74,7 @@ export function jsCall() { return make().run(4); }
     git('init','-q')
     git('add','.')
     git('-c','user.name=Scope','-c','user.email=test@example.test','commit','-qm','initial')
-    quick=scan()
+    quick=scan("--fast")
     assert any(quick['nodes'][e['a']]['name']=='unrelated' and quick['nodes'][e['b']]['name']=='push' and e['proof']=='member' for e in quick['edges'])
     a=quick['architecture']
     assert len(a['membership'])==len(quick['files'])
@@ -110,4 +110,3 @@ export function jsCall() { return make().run(4); }
     assert ('jsCall','Primary.run') not in targets(scan('--semantic'))
     assert g['architecture']==scan('--semantic','--committed')['architecture']
     print("OK · aliases, overloads, inheritance, generics, constructor chains, narrowing, contracts, unresolved, UTF-16, Git snapshots, deterministic components")
-

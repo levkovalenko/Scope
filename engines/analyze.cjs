@@ -64,7 +64,8 @@ function checkWeb() {
     types: [],
     allowImportingTsExtensions: true,
     jsx: ts.JsxEmit.Preserve,
-    moduleDetection: ts.ModuleDetectionKind.Force,
+    // Classic scripts share globals. ES modules keep their own bindings.
+    moduleDetection: ts.ModuleDetectionKind.Auto,
   };
   const host = {
     getDefaultLibFileName: () => '/std/lib.esnext.full.d.ts',

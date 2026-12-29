@@ -24,6 +24,7 @@ pub struct Meta {
     pub reference: String,
     pub committed: bool,
     pub warnings: Vec<String>,
+    pub standard_libraries: usize,
     pub elapsed: u128,
     #[serde(skip)]
     pub manifests: HashMap<String, String>,
@@ -417,6 +418,19 @@ pub fn collect(
             .insert(key.clone(), sources.remove(&key).unwrap());
     }
     old.retain(|k, _| !manifest(k));
+    // The TS worker already supplies its own standard library. Do not rank
+    // vendored copies as project declarations. Keep changed files for review.
+    sources.retain(|path, text| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let stdlib = name.starts_with("lib.")
+            && name.ends_with(".d.ts")
+            && text.contains("Copyright (c) Microsoft Corporation")
+            && text.contains(r#"reference no-default-lib="true""#)
+            && !changes.contains(path)
+            && (!meta.git || old.contains_key(path));
+        meta.standard_libraries += usize::from(stdlib);
+        !stdlib
+    });
     let wanted = old
         .iter()
         .filter(|(k, _)| changes.contains(*k))

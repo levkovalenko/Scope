@@ -101,8 +101,8 @@ def main():
             z.writestr("Scope/START-HERE.txt", (
                 f"Scope {VERSION} · Windows x64\r\n\r\n"
                 "Распакуйте архив целиком. Запустите scope-map.exe. Нужен WebView2 Runtime.\r\n"
-                "Выберите папку sample и найдите Tariff.evaluate. Для проверки типов нажмите «Типы».\r\n"
-                "Учебный проект поставляется без Git. Для сравнения веток нужен Git в PATH.\r\n"
+                "Выберите папку sample и найдите Tariff.evaluate. Проверка типов запускается автоматически.\r\n"
+                "Для обсуждения протяните + у номеров строк. Учебный проект поставляется без Git. Для сравнения веток нужен Git в PATH.\r\n"
                 "Подробные инструкции приведены в docs/wiki/Home.md. Сборка не подписана.\r\n"
             ).encode("utf-8-sig"))
         check(target, tmp / "install with spaces")

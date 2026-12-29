@@ -10,8 +10,9 @@ cargo test --locked
 cargo build --release --locked
 python3 tests/verify.py "$exe"
 python3 tests/semantic.py "$exe"
+python3 tests/interop.py "$exe"
 python3 tests/fixture.py "$tmp/invoice-audit"
 "$exe" "$tmp/invoice-audit" --semantic --base main --html "$tmp/demo.html"
-for suite in browser canvas workbench components; do
+for suite in browser canvas workbench components threads background; do
     python3 "tests/$suite.py" "$tmp/demo.html" ${CHROMIUM:+"$CHROMIUM"}
 done

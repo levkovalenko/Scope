@@ -20,6 +20,7 @@ fn document(data: &str) -> String {
         .replace("/*MAP*/", include_str!("../web/map.js"))
         .replace("/*WORK*/", include_str!("../web/work.js"))
         .replace("/*APP*/", include_str!("../web/app.js"))
+        .replace("/*THREADS*/", include_str!("../web/threads.js"))
         .replace("__WASM__", &wasm)
         .replace(
             "__SNAPSHOT__",
@@ -52,7 +53,7 @@ fn run() -> Result<(), String> {
     let mut base = "HEAD".to_string();
     let mut committed = false;
     let mut review = String::new();
-    let mut semantic = false;
+    let mut semantic = None;
     let mut html = None;
     let mut json = None;
     while let Some(a) = args.next() {
@@ -60,12 +61,13 @@ fn run() -> Result<(), String> {
             "--base" => base = args.next().ok_or("Укажите базу")?,
             "--review" => review = args.next().ok_or("Укажите URL")?,
             "--committed" => committed = true,
-            "--semantic" => semantic = true,
+            "--semantic" => semantic = Some(true),
+            "--fast" => semantic = Some(false),
             "--html" => html = Some(PathBuf::from(args.next().ok_or("Укажите путь HTML")?)),
             "--json" => json = Some(PathBuf::from(args.next().ok_or("Укажите путь JSON")?)),
             "--help" | "-h" => {
                 println!(
-                    "scope-map [folder] [--base main] [--committed] [--review URL] [--semantic] [--html map.html] [--json graph.json]"
+                    "scope-map [folder] [--base main] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
                 );
                 return Ok(());
             }
@@ -79,8 +81,16 @@ fn run() -> Result<(), String> {
     }
     let root = root.unwrap_or_else(|| PathBuf::from("."));
     let mut g = graph::analyze(&root, &base, committed, &review)?;
-    if semantic {
+    if semantic == Some(true) {
         semantic::refine(&mut g)?;
+    } else if semantic.is_none()
+        && g.files.iter().any(|f| {
+            f.diff.status != "D" && matches!(f.lang, "TypeScript" | "JavaScript" | "Python")
+        })
+        && let Err(error) = semantic::refine(&mut g)
+    {
+        eprintln!("Быстрая карта · {error}");
+        g.meta.warnings.push(error);
     }
     eprintln!(
         "{} components, {} isolated • {} calls with types",

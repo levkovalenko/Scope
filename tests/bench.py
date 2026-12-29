@@ -25,7 +25,7 @@ for count in map(int,sys.argv[2:] or [1000,10000]):
         results=[]
         for _ in range(3):
             start=perf_counter()
-            r=subprocess.run([exe,root],capture_output=True,check=True)
+            r=subprocess.run([exe,root,"--fast"],capture_output=True,check=True)
             total=perf_counter()-start
             g=json.loads(r.stdout)
             assert len(g['files'])==count and len(g['edges'])==count*3

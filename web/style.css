@@ -1641,3 +1641,122 @@ input[type='checkbox'] {
   color: #a0f4dd;
   background: #224640;
 }
+.line .commentPlus {
+  z-index: 2;
+  position: sticky;
+  left: 0;
+  width: 23px;
+  height: 23px;
+  margin: 0;
+  padding: 0;
+  border-radius: 5px;
+  font: 600 18px/23px system-ui;
+  text-align: center;
+  color: transparent;
+  background: #151b22;
+}
+.line:hover .commentPlus,
+.line.selected .commentPlus,
+.line .commentPlus:focus-visible {
+  color: #a7c7ff;
+  background: #273f61;
+}
+.line .commentPlus:hover,
+.line .commentPlus:active {
+  color: #071321;
+  background: #8ebcff;
+}
+.line [data-line],
+.line [data-old] {
+  left: 23px;
+  width: 52px;
+}
+.line [data-line],
+.line [data-old],
+.line [data-plus] {
+  touch-action: none;
+}
+#code.sweeping {
+  user-select: none;
+  cursor: crosshair;
+}
+.discussion {
+  position: sticky;
+  left: 24px;
+  width: min(815px, calc(100% - 48px));
+  margin: 8px 0 12px 24px;
+  border-radius: 9px;
+  background: #181f29;
+  border: 1px solid #354354;
+  padding: 11px 15px;
+  color: #e2e8f0;
+  overflow-wrap: anywhere;
+}
+.discussion.composing {
+  border-color: #629eeb;
+}
+.discussion.resolved {
+  background: #131b21;
+  border-color: #293d39;
+}
+.discussion p,
+.response p {
+  margin: 8px 0 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.discussion small,
+.response small {
+  color: #96a9be;
+}
+.discussion .rangeTag {
+  color: #aaccff;
+  font: 12px var(--mono);
+  padding: 4px 8px;
+  background: #263b56;
+  border-radius: 4px;
+}
+.discussion .response {
+  padding: 10px 0 0 17px;
+  border-top: 1px solid var(--line);
+}
+.discussion .replyPrompt {
+  border: 1px solid #3a4554;
+  color: #a7bbd1;
+  padding: 8px 11px;
+  width: 100%;
+  text-align: left;
+}
+#inlineText {
+  min-height: 84px;
+  border: 1px solid #3b4858;
+  line-height: 1.5;
+  border-radius: 6px;
+  margin: 9px 0;
+}
+#inlineText:focus {
+  outline: 1px solid #6faafe;
+}
+#progress {
+  flex-wrap: wrap;
+}
+#progress .contextToggle {
+  flex: 1 0 100%;
+  background: #202b36;
+  margin-top: 5px;
+}
+@media (max-width: 1030px) {
+  #codehead {
+    gap: 5px;
+    padding: 9px;
+  }
+  #codehead small {
+    display: none;
+  }
+  #codehead button {
+    padding: 5px 7px;
+  }
+  .discussion .row {
+    flex-wrap: wrap;
+  }
+}

@@ -57,6 +57,12 @@ pub struct Parsed {
     pub imports: Vec<Import>,
     pub errors: usize,
     pub ns: String,
+    pub type_refs: Vec<(String, usize, Option<usize>)>,
+    pub commands: Vec<(String, usize, Option<usize>)>,
+    pub exports: Vec<(String, usize)>,
+    pub ffi: Vec<(String, usize)>,
+    pub embeds: Vec<(String, usize, Option<usize>)>,
+    pub wasm: std::collections::HashSet<String>,
     pub bindings: std::collections::HashMap<(Option<usize>, String), String>,
 }
 fn txt<'a>(n: Node, s: &'a str) -> &'a str {
@@ -229,6 +235,106 @@ pub fn parse(path: &str, s: &str) -> Parsed {
         if n.is_error() || n.is_missing() {
             result.errors += 1
         }
+        match (lang, n.kind()) {
+            ("Rust" | "C++", "type_identifier") | ("Blood", "type_path") => {
+                let name = txt(n, s);
+                if name.len() < 160 && name.chars().all(|c| c == '_' || c.is_alphanumeric()) {
+                    result.type_refs.push((name.into(), line, owner));
+                }
+            }
+            ("Rust", "scoped_use_list") | ("Rust", "scoped_identifier") => {
+                // In use crate::{a::Foo,b::{Bar,Baz}}, the outer path
+                // alone is insufficient to identify modules a and b.
+                if let Some(parent) = n.parent()
+                    && parent.kind() == "use_list"
+                    && let Some(prefix) = parent.parent()
+                    && let Some(base) = prefix.child_by_field_name("path")
+                    && let Some(module) = n.child_by_field_name("path")
+                {
+                    let spec = format!("{}::{}", txt(base, s), txt(module, s));
+                    result.imports.push(Import {
+                        spec,
+                        line,
+                        raw: txt(n, s).to_owned(),
+                    });
+                }
+            }
+            ("Rust", "string_literal") => {
+                if let Ok(name) = serde_json::from_str::<String>(txt(n, s))
+                    && language(&name).is_some()
+                {
+                    let mut ancestor = n.parent();
+                    while let Some(node) = ancestor {
+                        if node.kind() == "call_expression" {
+                            if let Some(target) = node.child_by_field_name("function")
+                                && matches!(txt(leaf(target), s), "args" | "arg")
+                            {
+                                result.commands.push((name, line, owner));
+                            }
+                            break;
+                        }
+                        if !matches!(
+                            node.kind(),
+                            "arguments" | "array_expression" | "reference_expression"
+                        ) {
+                            break;
+                        }
+                        ancestor = node.parent();
+                    }
+                }
+            }
+            ("Rust", "macro_invocation") => {
+                if let Some((mac, args)) = txt(n, s).split_once('!')
+                    && matches!(mac.trim(), "include_str" | "include" | "include_bytes")
+                    && let Some(lit) = args
+                        .trim()
+                        .strip_prefix('(')
+                        .and_then(|a| a.strip_suffix(')'))
+                    && let Ok(path) =
+                        serde_json::from_str::<String>(lit.trim().trim_end_matches(','))
+                {
+                    result.embeds.push((path, line, owner));
+                }
+            }
+            ("Blood", "attribute") => {
+                if let Some(id) = owner
+                    && let Some(arg) = txt(n, s)
+                        .strip_prefix("@export(")
+                        .and_then(|v| v.strip_suffix(')'))
+                    && let Ok(name) = serde_json::from_str::<String>(arg.trim())
+                {
+                    result.exports.push((name, id));
+                }
+            }
+            ("Blood", "field_initializer") if path.ends_with("package.blood") => {
+                if let Some((key, value)) = txt(n, s).split_once(':')
+                    && key.trim() == "symbols"
+                    && let Ok(symbols) = serde_json::from_str::<Vec<String>>(value.trim())
+                {
+                    result
+                        .ffi
+                        .extend(symbols.into_iter().map(|symbol| (symbol, line)));
+                }
+            }
+            ("JavaScript" | "TypeScript", "variable_declarator" | "assignment_expression") => {
+                let lhs = n
+                    .child_by_field_name("name")
+                    .or_else(|| n.child_by_field_name("left"));
+                let rhs = n
+                    .child_by_field_name("value")
+                    .or_else(|| n.child_by_field_name("right"));
+                if let (Some(left), Some(right)) = (lhs, rhs)
+                    && left.kind() == "identifier"
+                    && right.kind() == "member_expression"
+                    && txt(right, s).ends_with(".exports")
+                    && (txt(right, s).contains("WebAssembly.instantiate")
+                        || txt(right, s).ends_with(".instance.exports"))
+                {
+                    result.wasm.insert(txt(left, s).into());
+                }
+            }
+            _ => {}
+        }
         if n.kind() == "namespace_item" {
             result.ns = txt(n, s)
                 .split_whitespace()
@@ -333,6 +439,7 @@ pub fn parse(path: &str, s: &str) -> Parsed {
                     receiver: target
                         .child_by_field_name("object")
                         .or_else(|| target.child_by_field_name("value"))
+                        .or_else(|| target.child_by_field_name("path"))
                         .map(|r| txt(r, s))
                         .filter(|r| r.len() < 160)
                         .unwrap_or_default()

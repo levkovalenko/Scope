@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as d:
     p=Path(d)/'счета'
     git=fixture(p)
     def run(*args,ok=True):
-        result=subprocess.run([exe,p,*args],capture_output=True,encoding='utf8')
+        result=subprocess.run([exe,p,"--fast",*args],capture_output=True,encoding='utf8')
         assert (result.returncode==0)==ok,(args,result.stderr)
         if ok:return json.loads(result.stdout)
     def changes(g):

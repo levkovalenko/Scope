@@ -74,14 +74,23 @@ const btn = (txt, act, cl = '') =>
   '<button class="' + cl + '" data-act="' + act + '">' + txt + '</button>';
 function modal(title, body) {
   panel.innerHTML =
-    '<div class="row"><h2 class="trim">' + esc(title) + '</h2>' + btn('✕', 'close') + '</div>' + body;
+    '<div class="row"><h2 class="trim">' +
+    esc(title) +
+    '</h2>' +
+    btn('✕', 'close') +
+    '</div>' +
+    body;
   if (!panel.open) panel.showModal();
 }
 async function request(path, data) {
   const r = await fetch(
     path,
     data
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        }
       : {},
   );
   const json = await r.json();
@@ -96,15 +105,34 @@ async function scan(opts = {}) {
       wasm = (await WebAssembly.instantiate(bytes, {})).instance.exports;
       wasm.__wasm_call_ctors?.();
     }
+    if (checking) {
+      await request('/types/cancel', {});
+      while (checking) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const g = snapshot ? snapshot.graph : await request('/scan', opts);
+    pendingGraph = null;
+    typeError = '';
+    reviewContext = false;
     rawGraph = g;
     layers = defaultLayers();
     setOrbit(false);
-    load(g);
+    const changes = !snapshot && g.meta.git && g.files.some((f) => f.diff.status);
+    load(filteredGraph(g, layers, changes));
+    if (changes) mode(true);
     panel.close();
     $('busy').hidden = true;
+    if (
+      !snapshot &&
+      !g.semantic &&
+      autoCheck() &&
+      g.files.some(
+        (f) => f.diff.status !== 'D' && ['Python', 'JavaScript', 'TypeScript'].includes(f.lang),
+      )
+    )
+      runTypes();
   } catch (e) {
     $('busy').hidden = true;
+    applyPending();
     console.error(e);
     modal(
       'Не удалось открыть проект',
@@ -147,7 +175,10 @@ function kernel(size, pairs, start = -1) {
     return new Float64Array(buf, p, n).slice();
   }
   const len = wasm.bfs(arena, n + 1, ep, count, n > size ? size : start, p, n, q, n);
-  return { parent: new Uint32Array(buf, p, n).slice(), order: new Uint32Array(buf, q, len).slice(1) };
+  return {
+    parent: new Uint32Array(buf, p, n).slice(),
+    order: new Uint32Array(buf, q, len).slice(1),
+  };
 }
 function pairsOf(edges, project) {
   const seen = new Set(),
@@ -172,7 +203,13 @@ function analyze() {
     );
   const rank = kernel(F.length, f),
     symbol = kernel(G.nodes.length, s);
-  metrics = { rank, symbol, rev: f.map(([a, b]) => [b, a]), calls: s, back: s.map(([a, b]) => [b, a]) };
+  metrics = {
+    rank,
+    symbol,
+    rev: f.map(([a, b]) => [b, a]),
+    calls: s,
+    back: s.map(([a, b]) => [b, a]),
+  };
 }
 function load(g) {
   seq++;
@@ -181,7 +218,16 @@ function load(g) {
   E = g.edges;
   searchLimit = 120;
   orbitPage = [0, 0];
-  N = g.nodes.map((n, id) => ({ ...n, id, kids: [], nf: 0, change: 0, adds: 0, dels: 0, churn: 0 }));
+  N = g.nodes.map((n, id) => ({
+    ...n,
+    id,
+    kids: [],
+    nf: 0,
+    change: 0,
+    adds: 0,
+    dels: 0,
+    churn: 0,
+  }));
   roots = [];
   opened.clear();
   reviewMode = false;
@@ -288,7 +334,7 @@ function load(g) {
   if (load.architecture !== layers.architecture)
     $('near').checked = layers.architecture && roots.length > 7;
   load.architecture = layers.architecture;
-  $('types').textContent = g.semantic ? 'Типы ✓' : 'Типы';
+  $('types').textContent = g.semantic ? 'Типы ✓' : checking ? 'Типы …' : 'Типы';
   $('types').classList.toggle('green', !!g.semantic);
   $('modeMap').classList.toggle('selectedMode', !orbit && !layers.architecture);
   $('modeComponents').classList.toggle('selectedMode', !orbit && layers.architecture);
@@ -319,6 +365,7 @@ function load(g) {
   }
   if (!storageOK) notify('Хранилище недоступно. Экспортируйте замечания перед выходом.');
   const m = g.meta;
+  $('layers').title = 'Состав карты · ' + F.length + ' из ' + rawGraph.files.length + ' файлов';
   $('layers').classList.toggle('applied', Object.values(layers).some(Boolean));
   $('layers').textContent = Object.values(layers).some(Boolean) ? 'Слои •' : 'Слои';
   document.title = 'Scope · ' + m.title;
@@ -331,6 +378,7 @@ function load(g) {
     : 'Без Git';
   $('status').textContent =
     fmt(F.length) +
+    (rawGraph.files.length !== F.length ? ' из ' + fmt(rawGraph.files.length) : '') +
     ' файлов   ·   ' +
     fmt(g.nodes.length - F.length) +
     ' символов   ·   ' +
@@ -339,9 +387,10 @@ function load(g) {
     fmt(m.elapsed) +
     ' мс';
   if (layers.architecture)
-    $('status').textContent = fmt(g.architecture.groups) + ' групп   ·   ' + $('status').textContent;
+    $('status').textContent =
+      fmt(g.architecture.groups) + ' групп   ·   ' + $('status').textContent;
   $('diag').textContent = 'Весь проект · ' + fmt(g.unresolved) + ' без адресата ↗';
-  $('num').textContent = notes.length;
+  $('num').textContent = notes.filter((n) => !n.done).length;
   $('changes').textContent = 'Изменения ' + F.filter((f) => f.diff.status).length;
   $('find').value = '';
   $('all').className = 'on';
@@ -351,12 +400,20 @@ function load(g) {
   const stats = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   $('summary').innerHTML =
     '<h3>Языки проекта</h3><div class="bar">' +
-    stats.map(([l, n]) => '<i style="flex:' + n + ';background:' + langs[l][1] + '"></i>').join('') +
+    stats
+      .map(([l, n]) => '<i style="flex:' + n + ';background:' + langs[l][1] + '"></i>')
+      .join('') +
     '</div><div class="langs">' +
     stats
       .map(
         ([l, n]) =>
-          '<span><i class="dot" style="background:' + langs[l][1] + '"></i>' + l + ' ' + n + '</span>',
+          '<span><i class="dot" style="background:' +
+          langs[l][1] +
+          '"></i>' +
+          l +
+          ' ' +
+          n +
+          '</span>',
       )
       .join('') +
     '</div>';
@@ -451,6 +508,9 @@ $('tree').onclick = (e) => {
   if (N[id].file != null) showCode(id);
 };
 function mode(changes) {
+  if (!changes) reviewContext = false;
+  const only = changes && !reviewContext && rawGraph.files.some((f) => f.diff.status);
+  if (!!G.changesOnly !== only) load(filteredGraph(rawGraph, layers, only));
   reviewMode = changes;
   searchLimit = 120;
   $('find').value = '';
@@ -463,8 +523,13 @@ function mode(changes) {
     tree();
     render();
   }
-  if (changes && first < 0)
+  if (changes && first < 0) {
+    $('tree').innerHTML =
+      '<div class="block"><p>Нет изменений. Выберите ветку, MR или PR для сравнения.</p>' +
+      btn('Выбрать базу', 'settings', 'border') +
+      '</div>';
     notify(G.meta.git ? 'Изменений в выбранном сравнении нет' : 'Откройте проект с историей Git');
+  }
   fit();
 }
 $('all').onclick = () => mode(false);
@@ -587,7 +652,11 @@ function inspect() {
         '</h3><div class="links">' +
         kids
           .map((i) =>
-            btn(icon(N[i]) + '<span class="trim">' + esc(N[i].name) + '</span>', 'goto-' + i, 'list'),
+            btn(
+              icon(N[i]) + '<span class="trim">' + esc(N[i].name) + '</span>',
+              'goto-' + i,
+              'list',
+            ),
           )
           .join('') +
         '</div></div>'
@@ -614,9 +683,9 @@ $('diag').onclick = () =>
         .slice(0, 60)
         .map((x) => '<p>' + esc(x) + '</p>')
         .join('') +
-      F.map((f, i) => (f.errors ? btn(esc(f.path) + ' · ' + f.errors, 'goto-' + i, 'list') : '')).join(
-        '',
-      ),
+      F.map((f, i) =>
+        f.errors ? btn(esc(f.path) + ' · ' + f.errors, 'goto-' + i, 'list') : '',
+      ).join(''),
   );
 function settings() {
   const m = G.meta;
@@ -688,6 +757,7 @@ function jump(line, old = false) {
     );
 }
 async function showCode(id, line = null, old = false, last = null, note = null) {
+  if (source.open && !dropDraft()) return;
   const n = N[id];
   if (n.file == null) {
     select(id, true);
@@ -730,7 +800,14 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
   }
   const changed = f.diff.status;
   if (f.diff.status === 'D') old = true;
-  if (line == null && n.kind === 'file' && reviewMode && changed && !added.size && f.diff.removed.length)
+  if (
+    line == null &&
+    n.kind === 'file' &&
+    reviewMode &&
+    changed &&
+    !added.size &&
+    f.diff.removed.length
+  )
     old = true;
   line =
     line ??
@@ -751,29 +828,48 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
         '> Diff</label>'
       : '') +
     (changed ? btn('↑', 'hprev', 'border') + btn('↓', 'hnext', 'border') + reviewBtn(n.file) : '') +
+    (reviewMode && changed ? btn('Далее →', 'nextChanged', 'border') : '') +
     btn('AST', 'ast', 'border') +
     btn('✕', 'closeCode');
   $('codefoot').innerHTML =
-    '<strong class="green" id="range"></strong><small>Номер строки · Shift для диапазона</small><span class="space"></span>' +
+    '<strong class="green" id="range"></strong><small>Протяните + или выделите строки с Shift</small><span class="space"></span>' +
     (note && line !== previousLine
       ? '<span class="amber">Перенесено с L' + Number(previousLine) + '</span>'
       : '') +
     btn('Окружение', 'around') +
     btn('На карту', 'map') +
-    btn('＋ Замечание', 'lineNote', 'accent');
+    btn('Обсудить строки', 'lineNote', 'accent');
   const typedLines = new Map();
-  if (G.semantic)
-    E.forEach((e, i) => {
-      if (!e.types || N[e.a].file !== n.file) return;
-      if (!typedLines.has(e.line)) typedLines.set(e.line, []);
-      typedLines.get(e.line).push(i);
-    });
+  E.forEach((e, i) => {
+    if (
+      N[e.a].file !== n.file ||
+      (!e.types &&
+        ![
+          'wasm-export',
+          'ffi',
+          'native-type',
+          'rust-path',
+          'command-arg',
+          'include',
+          'source-pair',
+        ].includes(e.proof))
+    )
+      return;
+    if (!typedLines.has(e.line)) typedLines.set(e.line, []);
+    typedLines.get(e.line).push(i);
+  });
   function evidence(line) {
     const ids = typedLines.get(line);
     if (!ids) return '';
     const e = E[ids[0]],
       types = e.types;
-    const label = (types.receiver ? types.receiver + '.' : '') + N[e.b].name + ' → ' + types.result;
+    const label = types
+      ? (types.receiver ? types.receiver + '.' : '') + N[e.b].name + ' → ' + types.result
+      : (guess(e) ? '≈ ' : '') +
+        (e.proof === 'wasm-export' ? 'WASM → ' : '') +
+        N[e.b].name +
+        ' · ' +
+        N[e.b].path.split('/').pop();
     return `<button class="typeLink" data-typed="${line}" title="${esc(label)}">↗ ${esc(label)}${ids.length > 1 ? '  +' + (ids.length - 1) : ''}</button>`;
   }
   $('code').typeLines = typedLines;
@@ -787,7 +883,9 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
           rows.push(
             '<div id="lo' +
               v +
-              '" class="line removed"><button data-old="' +
+              '" class="line removed">' +
+              gutter(v, true) +
+              '<button data-old="' +
               v +
               '">− ' +
               v +
@@ -802,7 +900,9 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
             '" class="line ' +
             (n.kind !== 'file' && l >= n.start && l <= n.end ? 'focus ' : '') +
             (diff && added.has(l) ? 'added' : '') +
-            '"><button data-line="' +
+            '">' +
+            gutter(l, false) +
+            '<button data-line="' +
             l +
             '">' +
             (diff && added.has(l) ? '+ ' : '') +
@@ -815,6 +915,7 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
         );
     }
     $('code').innerHTML = rows.join('') || '<p class="block">Файл пуст</p>';
+    drawThreads();
   }
   $('ast').hidden = true;
   $('ast').replaceChildren();
@@ -826,6 +927,10 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
   jump(line, old);
   if ($('delta'))
     $('delta').onchange = () => {
+      if (!dropDraft()) {
+        $('delta').checked = !$('delta').checked;
+        return;
+      }
       fill();
       let prev = sel;
       if (prev.old && !$('delta').checked) prev = { first: 1, last: 1, old: false };
@@ -840,6 +945,14 @@ $('code').onclick = (e) => {
     connections($('code').typeLines.get(+b.dataset.typed));
     return;
   }
+  if (e.detail !== 0) return; // pointer selection is handled in threads.js
+  if (b.dataset.plus) {
+    const { old, line } = readRow(b.closest('.line'));
+    codeRange(line, line, old);
+    openComposer(sel);
+    return;
+  }
+  if (b.dataset.old == null && b.dataset.line == null) return;
   const old = b.dataset.old != null,
     l = +(b.dataset.old || b.dataset.line);
   codeRange(e.shiftKey && sel.old === old ? sel.anchor : l, l, old);
@@ -947,7 +1060,7 @@ function badges() {
 function persist() {
   badges();
   render();
-  $('num').textContent = notes.length;
+  $('num').textContent = notes.filter((n) => !n.done).length;
   try {
     localStorage.setItem(storage, JSON.stringify(notes));
     storageOK = true;
@@ -963,7 +1076,7 @@ function persist() {
 }
 function review() {
   modal(
-    'Замечания · ' + notes.length,
+    'Обсуждения · ' + notes.filter((n) => !n.done).length + ' открыто из ' + notes.length,
     (notes.length
       ? notes
           .map(
@@ -980,10 +1093,12 @@ function review() {
               btn(esc(locationText(n.target)), 'note-' + i, 'list green') +
               '<p>' +
               esc(n.message) +
-              '</p></div>',
+              '</p>' +
+              replies(n) +
+              '</div>',
           )
           .join('')
-      : '<p class="muted">Выберите узел, связь или строки в исходнике и нажмите «＋ Замечание».</p>') +
+      : '<p class="muted">Откройте код. Нажмите + у строки или протяните его до последней строки диапазона.</p>') +
       '<div class="row">' +
       btn('Импорт JSON', 'import', 'border') +
       '<input type="file" id="upload" accept=".json" hidden><span class="space"></span>' +
@@ -1001,11 +1116,16 @@ function review() {
             n &&
             typeof n.message === 'string' &&
             typeof n.target?.path === 'string' &&
-            typeof n.id === 'string',
+            typeof n.id === 'string' &&
+            (!('replies' in n) ||
+              (Array.isArray(n.replies) &&
+                n.replies.every((r) => typeof r?.message === 'string'))) &&
+            (n.target.snippet == null || typeof n.target.snippet === 'string'),
         )
       )
         throw Error('Неверный формат');
-      if (pack.project !== G.meta.title && !confirm('Замечания другого проекта. Импортировать?')) return;
+      if (pack.project !== G.meta.title && !confirm('Замечания другого проекта. Импортировать?'))
+        return;
       const ids = new Set(notes.map((n) => n.id));
       for (let n of pack.notes)
         if (!ids.has(n.id)) {
@@ -1078,13 +1198,20 @@ function download(format) {
   for (const n of notes) {
     const t = n.target;
     md.push(
-      '## ' + (n.done ? '[x]' : '[ ]') + ' ' + literal(n.severity) + ' · ' + literal(locationText(t)),
+      '## ' +
+        (n.done ? '[x]' : '[ ]') +
+        ' ' +
+        literal(n.severity) +
+        ' · ' +
+        literal(locationText(t)),
       '',
       literal(n.message),
       '',
       'Снимок ' + t.head + ' · ' + literal(t.symbol),
       '',
     );
+    for (const reply of n.replies || []) md.push('**Ответ**', '', literal(reply.message), '');
+    if (t.side === 'old') md.push('До изменения', '');
     if (t.relation) md.push('Цель ' + literal(t.relation.path) + ' L' + t.relation.line, '');
     if (t.snippet) md.push(...t.snippet.split('\n').map((l) => '    ' + l), '');
   }
@@ -1103,7 +1230,10 @@ document.addEventListener('click', (e) => {
       panel.close();
       break;
     case 'closeCode':
-      source.close();
+      if (dropDraft()) source.close();
+      break;
+    case 'nextChanged':
+      if (dropDraft()) nextFile(N[sourceId].file);
       break;
     case 'focus':
       setOrbit(false);
@@ -1142,7 +1272,7 @@ document.addEventListener('click', (e) => {
       annotate(target(chosen));
       break;
     case 'lineNote':
-      annotate(target(sourceId, sel));
+      openComposer(sel);
       break;
     case 'save': {
       const message = $('message').value.trim();
@@ -1165,11 +1295,13 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'around':
+      if (!dropDraft()) break;
       source.close();
       select(sourceId, true);
       setOrbit(true);
       break;
     case 'map':
+      if (!dropDraft()) break;
       source.close();
       setOrbit(false);
       select(sourceId, true);
@@ -1203,6 +1335,10 @@ document.addEventListener('click', (e) => {
       );
       let k = matches.length === 1 ? matches[0].id : -1;
       if (k === -1) k = F.findIndex((f) => f.path === t.path);
+      if (k === -1 && reviewMode && rawGraph.files.some((f) => f.path === t.path)) {
+        mode(false);
+        k = F.findIndex((f) => f.path === t.path);
+      }
       if (k === -1) {
         alert(
           rawGraph.files.some((f) => f.path === t.path)
@@ -1214,7 +1350,8 @@ document.addEventListener('click', (e) => {
       panel.close();
       select(k, true);
       if (N[k].file != null) {
-        if (t.kind === 'lines' || t.kind === 'edge') showCode(k, t.start, t.side === 'old', t.end, t);
+        if (t.kind === 'lines' || t.kind === 'edge')
+          showCode(k, t.start, t.side === 'old', t.end, t);
         else if (matches.length === 1) showCode(k);
         else stale(t, k);
       }
@@ -1255,7 +1392,13 @@ document.addEventListener('click', (e) => {
   }
 });
 window.onkeydown = (e) => {
-  if (!$('busy').hidden || panel.open || source.open || e.target.matches('input,textarea,select') || !G)
+  if (
+    !$('busy').hidden ||
+    panel.open ||
+    source.open ||
+    e.target.matches('input,textarea,select') ||
+    !G
+  )
     return;
   if (e.ctrlKey && e.shiftKey && e.code === 'KeyF') {
     e.preventDefault();

@@ -14,15 +14,20 @@ struct Session {
     root: Option<PathBuf>,
     base: String,
     committed: bool,
-    graph: Option<Graph>,
-    semantic: bool,
+    graph: Option<Arc<Graph>>,
+    semantic: Option<bool>,
     review: String,
 }
 impl Session {
     fn api(&mut self, req: Request<Vec<u8>>) -> Result<Vec<u8>, String> {
         let path = req.uri().path();
         if path == "/" {
-            return Ok(document("null").into_bytes());
+            return Ok(document("null")
+                .replace(
+                    "const typePolicy = null;",
+                    &format!("const typePolicy = {};", serde_json::json!(self.semantic)),
+                )
+                .into_bytes());
         }
         if let Some(id) = path
             .strip_prefix("/file/")
@@ -34,11 +39,6 @@ impl Session {
                 .and_then(|g| g.files.get(id))
                 .ok_or("Нет такого файла")?;
             return Ok(parse::detail(&f.path, &f.text).to_string().into_bytes());
-        }
-        if path == "/types" && req.method() == "POST" {
-            let g = self.graph.as_mut().ok_or("Сначала откройте проект")?;
-            semantic::refine(g)?;
-            return serde_json::to_vec(g).map_err(|e| e.to_string());
         }
         if path == "/search" && req.method() == "POST" {
             let g = self.graph.as_ref().ok_or("Сначала откройте проект")?;
@@ -83,25 +83,45 @@ impl Session {
         let review = params["review"]
             .as_str()
             .unwrap_or(if pick { "" } else { &self.review });
-        let mut g = graph::analyze(&root, base, committed, review)?;
-        if self.semantic {
-            semantic::refine(&mut g)?;
-        }
+        let g = graph::analyze(&root, base, committed, review)?;
         self.review = String::new();
         let json = serde_json::to_vec(&g).map_err(|e| e.to_string())?;
         self.root = Some(root);
         self.base = base.into();
         self.committed = committed;
-        self.graph = Some(g);
+        self.graph = Some(Arc::new(g));
         Ok(json)
     }
+}
+// Do not lock file/AST/search access while the language engines are running.
+fn check_types(shared: &Mutex<Session>) -> Result<Vec<u8>, String> {
+    let snapshot = shared
+        .lock()
+        .unwrap()
+        .graph
+        .clone()
+        .ok_or("Сначала откройте проект")?;
+    if snapshot.semantic.is_some() {
+        return serde_json::to_vec(snapshot.as_ref()).map_err(|e| e.to_string());
+    }
+    let (result, start) = semantic::check(&snapshot)?;
+    let mut session = shared.lock().unwrap();
+    let graph = session
+        .graph
+        .as_mut()
+        .filter(|g| Arc::ptr_eq(g, &snapshot))
+        .ok_or("Снимок изменился")?;
+    drop(snapshot);
+    let g = Arc::get_mut(graph).ok_or("Проверка уже запущена")?;
+    semantic::apply(g, result, start)?;
+    serde_json::to_vec(g).map_err(|e| e.to_string())
 }
 pub fn open(
     root: Option<PathBuf>,
     base: String,
     committed: bool,
     review: String,
-    semantic: bool,
+    semantic: Option<bool>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
@@ -131,6 +151,7 @@ pub fn open(
             std::thread::spawn(move || {
                 let html = req.uri().path() == "/";
                 let result = match req.uri().path() {
+                    "/types" if req.method() == "POST" => check_types(&shared),
                     "/types/status" => Ok(semantic::status(false)),
                     "/types/cancel" if req.method() == "POST" => Ok(semantic::status(true)),
                     _ => shared.lock().unwrap().api(req),

@@ -259,11 +259,20 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
         })
         .collect::<Vec<_>>();
     let mut names: HashMap<(usize, &str), Vec<usize>> = HashMap::new();
+    let mut exports = HashMap::<&str, Vec<(usize, usize)>>::new();
     let mut blood: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut offsets = vec![];
     for (file, p) in parsed.iter().enumerate() {
         let offset = nodes.len();
         offsets.push(offset);
+        if files[file].diff.status != "D" {
+            for (name, id) in &p.exports {
+                exports
+                    .entry(name.as_str())
+                    .or_default()
+                    .push((file, offset + id));
+            }
+        }
         for s in &p.symbols {
             names.entry((file, &s.name)).or_default().push(nodes.len());
             if files[file].lang == "Blood" {
@@ -284,6 +293,15 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
     }
     let index = paths(&files);
     let packages = crates(&meta);
+    let mut basenames = HashMap::<&str, Option<usize>>::new();
+    for (i, f) in files.iter().enumerate() {
+        if f.diff.status != "D" {
+            basenames
+                .entry(f.path.rsplit('/').next().unwrap())
+                .and_modify(|v| *v = None)
+                .or_insert(Some(i));
+        }
+    }
     let mut unresolved = 0;
     let mut edges = vec![];
     for (i, p) in parsed.iter().enumerate() {
@@ -291,7 +309,77 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
         let mut aliases = HashMap::new();
         let mut explicit = HashMap::new();
         let mut modules = HashMap::new();
+        // Connect only concrete, indexed literal paths. No macro expansion.
+        for (path, line, owner) in &p.embeds {
+            let path = join(dir(&files[i].path), path);
+            if let Some((lang, _)) = parse::language(&path)
+                && let Some(Some(dest)) = index.get(&format!("{}/{}", family(lang), path))
+                && *dest != i
+            {
+                edges.push(Edge {
+                    a: owner.map_or(i, |o| offsets[i] + o),
+                    b: *dest,
+                    kind: "import",
+                    line: *line,
+                    proof: "include",
+                    types: None,
+                });
+            }
+        }
+        for (path, line, owner) in &p.commands {
+            if let Some(Some(dest)) = basenames.get(path.as_str())
+                && *dest != i
+            {
+                edges.push(Edge {
+                    a: owner.map_or(i, |o| offsets[i] + o),
+                    b: *dest,
+                    kind: "import",
+                    line: *line,
+                    proof: "command-arg",
+                    types: None,
+                });
+            }
+        }
+        for (symbol, line) in &p.ffi {
+            if let Some(ids) = exports.get(symbol.as_str()) {
+                let mut local = ids.iter().filter(|(file, _)| {
+                    files[*file]
+                        .path
+                        .starts_with(&files[i].path[..files[i].path.len() - "package.blood".len()])
+                });
+                if let Some(&(_, dest)) = local.next()
+                    && local.next().is_none()
+                {
+                    edges.push(Edge {
+                        a: i,
+                        b: dest,
+                        kind: "import",
+                        line: *line,
+                        proof: "ffi",
+                        types: None,
+                    });
+                }
+            }
+        }
         for imp in &p.imports {
+            if family(files[i].lang) == "web"
+                && imp.spec.starts_with('.')
+                && (imp.spec.ends_with(".cjs") || imp.spec.ends_with(".mjs"))
+                && let Some((stem, _)) = imp.spec.rsplit_once('.')
+                && let Some(Some(dest)) =
+                    index.get(&format!("web/{}.ts", join(dir(&files[i].path), stem)))
+                && *dest != i
+                && resolve(&index, &packages, &files[i], &imp.spec).is_none()
+            {
+                edges.push(Edge {
+                    a: i,
+                    b: *dest,
+                    kind: "import",
+                    line: imp.line,
+                    proof: "source-pair",
+                    types: None,
+                });
+            }
             if let Some(dest) = resolve(&index, &packages, &files[i], &imp.spec).filter(|v| *v != i)
             {
                 imports.insert(dest);
@@ -331,12 +419,90 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
                 }
             }
         }
+        // Simple named types only. Do not select among competing declarations
+        // or claim a runtime implementation for a static reference.
+        let mut type_edges = HashSet::new();
+        for (name, line, owner) in &p.type_refs {
+            let a = owner.map_or(i, |o| offsets[i] + o);
+            let mut candidates = Vec::new();
+            if files[i].lang == "Blood" && !p.ns.is_empty() {
+                if let Some(ids) = blood.get(name.as_str()) {
+                    for &id in ids {
+                        let dest = offsets.partition_point(|v| *v <= id).saturating_sub(1);
+                        if p.ns == parsed[dest].ns {
+                            candidates.push(id);
+                        }
+                    }
+                }
+            } else {
+                for file in std::iter::once(&i).chain(imports.iter()) {
+                    if let Some(ids) = names.get(&(*file, name.as_str())) {
+                        candidates.extend(ids);
+                    }
+                }
+            }
+            candidates.retain(|&b| {
+                matches!(
+                    nodes[b].kind,
+                    "class" | "struct" | "enum" | "interface" | "type"
+                )
+            });
+            if let [b] = candidates.as_slice()
+                && a != *b
+                && type_edges.insert((a, *b, *line))
+            {
+                edges.push(Edge {
+                    a,
+                    b: *b,
+                    kind: "type",
+                    line: *line,
+                    proof: "native-type",
+                    types: None,
+                });
+            }
+        }
         for call in &p.calls {
             let from = call.owner.map_or(i, |o| offsets[i] + o);
             let name = call.name.as_str();
             let mut candidates: Vec<&usize> = vec![];
             let mut proof = "local";
             let py = files[i].lang == "Python";
+            if matches!(files[i].lang, "JavaScript" | "TypeScript")
+                && p.wasm.contains(&call.receiver)
+                && let Some([(_, dest)]) = exports.get(name).map(Vec::as_slice)
+            {
+                edges.push(Edge {
+                    a: from,
+                    b: *dest,
+                    kind: "call",
+                    line: call.line,
+                    proof: "wasm-export",
+                    types: None,
+                });
+                continue;
+            }
+            if files[i].lang == "Rust"
+                && !call.receiver.is_empty()
+                && let Some(dest) = resolve(&index, &packages, &files[i], &call.receiver)
+                && let Some(ids) = names.get(&(dest, name))
+            {
+                let mut functions = ids
+                    .iter()
+                    .filter(|&&id| nodes[id].parent == Some(dest) && nodes[id].kind == "function");
+                if let Some(&id) = functions.next()
+                    && functions.next().is_none()
+                {
+                    edges.push(Edge {
+                        a: from,
+                        b: id,
+                        kind: "call",
+                        line: call.line,
+                        proof: "rust-path",
+                        types: None,
+                    });
+                    continue;
+                }
+            }
             if py && call.qualified {
                 let receiver = call.receiver.as_str();
                 if let Some(dest) = modules.get(receiver) {

@@ -50,6 +50,9 @@ impl Positions {
                 offsets_in_file.anchors.push((anchor, offsets[i] + j));
             }
             for call in &parsed[i].calls {
+                if parsed[i].wasm.contains(&call.receiver) {
+                    continue;
+                }
                 offsets_in_file.sites.push((call.end_byte, p.sites.len()));
                 p.sites.push(Site {
                     file: i,
@@ -77,7 +80,7 @@ struct Hit {
     types: Box<Types>,
 }
 #[derive(Deserialize)]
-struct Response {
+pub(crate) struct Response {
     references: Vec<(usize, usize, usize, String)>,
     checked: Vec<usize>,
     hits: Vec<Hit>,
@@ -185,9 +188,14 @@ fn run(payload: Vec<u8>) -> Result<Response, String> {
 }
 
 pub fn refine(g: &mut Graph) -> Result<(), String> {
-    if g.semantic.is_some() {
+    if g.semantic.is_some() || g.positions.files.is_empty() {
         return Ok(());
     }
+    let (response, started) = check(g)?;
+    apply(g, response, started)
+}
+
+pub(crate) fn check(g: &Graph) -> Result<(Response, Instant), String> {
     CANCEL.store(false, Ordering::Relaxed);
     PROGRESS.store(0, Ordering::Relaxed);
     let started = Instant::now();
@@ -227,6 +235,10 @@ pub fn refine(g: &mut Graph) -> Result<(), String> {
             .collect(),
     };
     let response = run(serde_json::to_vec(&request).map_err(|e| e.to_string())?)?;
+    Ok((response, started))
+}
+pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Result<(), String> {
+    let positions = &g.positions;
     let checked: HashSet<_> = response.checked.into_iter().collect();
     if checked.is_empty() {
         return Err(
@@ -305,6 +317,10 @@ pub fn refine(g: &mut Graph) -> Result<(), String> {
     }
     // Never let an unresolved typed call fall back to an old name-only edge.
     g.edges.retain(|e| {
+        // Wasm exports are resolved separately from TypeScript call sites.
+        if e.proof == "wasm-export" {
+            return true;
+        }
         if e.kind == "call" && checked.contains(&file[e.a]) {
             previous += 1;
             return false;

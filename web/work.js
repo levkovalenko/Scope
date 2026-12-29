@@ -10,16 +10,32 @@ let rawGraph,
   reviewed = {},
   reviewKey;
 const defaultLayers = () => ({
-  tests: false,
-  third: false,
-  generated: false,
+  tests: true,
+  third: true,
+  generated: true,
   strict: false,
   typed: false,
   architecture: false,
 });
 let layers = defaultLayers();
-const guess = (e) => ['member', 'inferred', 'namespace'].includes(e.proof);
+const guess = (e) =>
+  [
+    'member',
+    'inferred',
+    'namespace',
+    'source-pair',
+    'command-arg',
+    'wasm-export',
+    'native-type',
+  ].includes(e.proof);
 const proofNames = {
+  'native-type': 'Ссылка на объявленный тип · по имени в области видимости',
+  'source-pair': 'Скомпилированный модуль · одноимённый исходник TypeScript',
+  'command-arg': 'Аргумент команды Rust · уникальное имя файла',
+  'wasm-export': 'WebAssembly · имя экспорта Blood (статическое сопоставление)',
+  ffi: 'Символ из манифеста Blood',
+  include: 'Rust · встроенный исходник',
+  'rust-path': 'Rust · путь к функции модуля',
   extends: 'Наследование',
   implements: 'Реализация интерфейса',
   annotation: 'Ссылка на тип',
@@ -35,7 +51,7 @@ const proofNames = {
   local: 'имя в файле',
   namespace: 'пространство имён',
 };
-function filteredGraph(g, options) {
+function filteredGraph(g, options, changes = false) {
   const allow = (p) =>
     !(
       options.tests &&
@@ -44,11 +60,14 @@ function filteredGraph(g, options) {
       )
     ) &&
     !(
-      options.third && /(^|\/)(third[_-]?party|external|deps|vendored|packages_external)(\/|$)/i.test(p)
+      options.third &&
+      /(^|\/)(third[_-]?party|external|deps|vendored|packages_external)(\/|$)/i.test(p)
     ) &&
     !(
       options.generated &&
-      /(^|\/)(__generated__|generated|gen|out)(\/|$)|\.(gen|g|pb|generated|g\.i)\.|_pb2\.py$/i.test(p)
+      /(^|\/)(__generated__|generated|gen|out)(\/|$)|\.(gen|g|pb|generated|g\.i)\.|_pb2\.py$/i.test(
+        p,
+      )
     );
   const ids = new Int32Array(g.nodes.length).fill(-1),
     nodes = [],
@@ -56,7 +75,8 @@ function filteredGraph(g, options) {
     edges = [];
   g.nodes.forEach((v, i) => {
     if (i < g.files.length) {
-      if (!allow(g.files[i].path)) return;
+      // Changed tests and generated sources always remain reviewable.
+      if (!g.files[i].diff.status && (changes || !allow(g.files[i].path))) return;
       files.push({ ...g.files[i], origin: i });
     } else if (ids[v.parent] < 0) return;
     ids[i] = nodes.length;
@@ -70,6 +90,8 @@ function filteredGraph(g, options) {
       (!options.typed || e.kind !== 'call' || e.types)
     )
       edges.push({ ...e, a: ids[e.a], b: ids[e.b] });
+  if (!files.length && g.files.length && (options.tests || options.third || options.generated))
+    return filteredGraph(g, { ...options, tests: false, third: false, generated: false }, false);
   const membership = files.map((f) => g.architecture.membership[f.origin]);
   const architecture = {
     membership,
@@ -77,7 +99,7 @@ function filteredGraph(g, options) {
     isolated: membership.filter((k) => k == null).length,
     source: 'full-snapshot',
   };
-  return { ...g, files, nodes, edges, architecture };
+  return { ...g, files, nodes, edges, architecture, changesOnly: changes };
 }
 function layerMenu() {
   const labels = {
@@ -90,18 +112,26 @@ function layerMenu() {
   };
   modal(
     'Состав карты',
-    Object.entries(labels)
-      .map(
-        ([k, v]) =>
-          `<label class="layer"><input type="checkbox" id="opt-${k}" ${layers[k] ? 'checked' : ''}> ${v}</label>`,
-      )
-      .join('') +
+    '<p>Показано ' +
+      F.length +
+      ' из ' +
+      rawGraph.files.length +
+      ' файлов. Изменённые файлы всегда остаются в ревью. Пропущено стандартных деклараций TypeScript · ' +
+      (rawGraph.meta.standard_libraries || 0) +
+      '.</p>' +
+      Object.entries(labels)
+        .map(
+          ([k, v]) =>
+            `<label class="layer"><input type="checkbox" id="opt-${k}" ${layers[k] ? 'checked' : ''}> ${v}</label>`,
+        )
+        .join('') +
       '<p class="muted">Границы компонент рассчитаны по всем файлам исходного снимка. Фильтры скрывают файлы и связи внутри готового разбиения. Метрики пересчитываются по оставшемуся графу. Даже при строгом отборе возможны ошибки статического анализа.</p><div class="row"><button id="resetLayers">Сбросить</button><span class="space"></span><button class="accent" id="applyLayers">Применить</button></div><div class="amber" id="layerError"></div>',
   );
-  $('resetLayers').onclick = () => Object.keys(labels).forEach((k) => ($('opt-' + k).checked = false));
+  $('resetLayers').onclick = () =>
+    Object.keys(labels).forEach((k) => ($('opt-' + k).checked = false));
   $('applyLayers').onclick = () => {
     const next = Object.fromEntries(Object.keys(labels).map((k) => [k, $('opt-' + k).checked]));
-    const g = filteredGraph(rawGraph, next);
+    const g = filteredGraph(rawGraph, next, reviewMode && !reviewContext);
     if (!g.files.length) {
       $('layerError').textContent = 'Все файлы скрыты. Оставьте хотя бы один слой.';
       return;
@@ -114,7 +144,8 @@ function layerMenu() {
     load(g);
     if (was) mode(true);
     const id = N.findIndex(
-      (n) => n.top != null && n.path === old.path && n.name === old.name && n.start === old.start,
+      (n) =>
+        old && n.top != null && n.path === old.path && n.name === old.name && n.start === old.start,
     );
     $('find').value = q;
     if (id >= 0) select(id, true);
@@ -271,7 +302,8 @@ function refreshView(g, restore = true) {
   const id =
     restore && old?.file != null
       ? N.findIndex(
-          (n) => n.top != null && n.path === old.path && n.name === old.name && n.start === old.start,
+          (n) =>
+            n.top != null && n.path === old.path && n.name === old.name && n.start === old.start,
         )
       : -1;
   if (id >= 0) select(id, true);
@@ -283,18 +315,94 @@ function chooseMap(architecture) {
   setOrbit(false);
   if (changed) refreshView(G);
 }
+let checking = false,
+  pendingGraph = null,
+  typeError = '',
+  reviewContext = false;
+function autoCheck() {
+  if (typePolicy !== null) return typePolicy;
+  try {
+    return localStorage.getItem('scope.autoTypes') !== 'off';
+  } catch {
+    return true;
+  }
+}
+function autoControl() {
+  if (snapshot || typePolicy !== null) return;
+  panel.insertAdjacentHTML(
+    'beforeend',
+    '<label class="layer"><input type="checkbox" id="autoTypes"> Проверять типы при открытии и обновлении проекта</label>',
+  );
+  $('autoTypes').checked = autoCheck();
+  $('autoTypes').onchange = () => {
+    try {
+      localStorage.setItem('scope.autoTypes', $('autoTypes').checked ? 'on' : 'off');
+    } catch {
+      notify('Настройка недоступна');
+    }
+  };
+}
+function applyPending() {
+  if (!pendingGraph || panel.open || source.open || !$('busy').hidden) return;
+  rawGraph = pendingGraph;
+  pendingGraph = null;
+  refreshView(filteredGraph(rawGraph, layers, reviewMode && !reviewContext));
+  notify('Типы проверены · карта обновлена');
+}
+function staticSummary() {
+  const ids = [];
+  for (const [i, e] of E.entries())
+    if (
+      [
+        'native-type',
+        'wasm-export',
+        'ffi',
+        'rust-path',
+        'include',
+        'source-pair',
+        'command-arg',
+      ].includes(e.proof)
+    )
+      ids.push(i);
+  if (!ids.length) return;
+  panel.insertAdjacentHTML(
+    'beforeend',
+    '<h3>Статические связи</h3><p class="muted">Ссылки на типы Rust, Blood и C++, встроенные файлы и межъязыковые вызовы. Знак ≈ отмечает предположительные цели.</p><button class="border wide" id="staticLinks">Посмотреть связи · ' +
+      fmt(ids.length) +
+      ' ↗</button>',
+  );
+  $('staticLinks').onclick = () => connections(ids);
+}
 function typeDialog() {
   const r = G.semantic;
+  if (checking) {
+    modal(
+      'Анализ типов в фоне',
+      '<p id="phase">Идёт проверка исходников. Карту и код можно просматривать.</p><button id="cancelTypes" class="border">Остановить</button>',
+    );
+    $('cancelTypes').onclick = async () => {
+      $('cancelTypes').disabled = true;
+      await request('/types/cancel', {});
+      panel.close();
+    };
+    autoControl();
+    return;
+  }
   if (!r) {
     const canRun =
-      !snapshot && rawGraph.files.some((f) => ['Python', 'TypeScript', 'JavaScript'].includes(f.lang));
+      !snapshot &&
+      rawGraph.files.some((f) => ['Python', 'TypeScript', 'JavaScript'].includes(f.lang));
     modal(
       'Анализ типов',
       `<p>Для Python работает Pyright, для JavaScript и TypeScript — TypeScript Compiler API. Анализаторы читают тот же снимок в памяти. Код проекта не запускается.</p>
       <p>У вызовов появятся сигнатуры и типы. Для обработанных файлов прежние связи по именам заменятся результатами анализа. Компоненты и метрики обновятся.</p>
-      <p class="muted">Для Rust, C++ и Blood остаётся синтаксический граф. Проверка большого проекта может занять несколько минут. Лимит времени — 6 минут.</p>
+      <p class="muted">В Rust, C++ и Blood учитываются явные ссылки на именованные типы. Вывод типов компилятором для них пока недоступен. Проверка большого проекта может занять несколько минут. Лимит времени — 6 минут.</p>
       ${canRun ? '<button id="runTypes" class="accent wide">Проверить весь снимок</button>' : snapshot ? 'Этот снимок сохранён без типов. Используйте --semantic при экспорте.' : 'В проекте нет подходящих файлов.'}`,
     );
+    staticSummary();
+    if (typeError)
+      panel.insertAdjacentHTML('beforeend', '<p class="amber">' + esc(typeError) + '</p>');
+    autoControl();
     if (canRun) $('runTypes').onclick = runTypes;
     return;
   }
@@ -307,59 +415,56 @@ function typeDialog() {
     `<div class="typeCards"><div><strong>${fmt(r.resolved)}</strong>целей в проекте</div><div><strong>${fmt(r.checked)}</strong>файлов проверено</div><div><strong>${(r.elapsed / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</strong>второй проход</div></div>
    <p>В полном снимке для ${fmt(r.resolved)} из ${fmt(r.calls)} вызовов найдены объявления. Остальные включают внешние зависимости, неоднозначные и динамические обращения. До проверки было ${fmt(r.previous)} связей вызова в этих файлах.</p>
    <p>Ссылок на типы, базовые классы и интерфейсы · ${fmt(r.references)}<br>Pyright · ${fmt(r.python)} файлов<br>TypeScript / JavaScript · ${fmt(r.web)} файлов</p>
-   <p class="muted">Пропущено файлов JS/TS/Python · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для остальных языков остаётся синтаксический граф.</p>
+   <p class="muted">Пропущено файлов JS/TS/Python · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для Rust, C++ и Blood отдельно показываются статические ссылки на именованные типы.</p>
    <button id="allTypes" class="accent wide">Вызовы с типами на карте · ${fmt(ids.length)} ↗</button>`,
   );
+  autoControl();
+  staticSummary();
   $('allTypes').onclick = () => connections(ids);
 }
 async function runTypes() {
+  if (checking || snapshot) return;
   panel.close();
-  $('busy').hidden = false;
-  $('busy').innerHTML =
-    '<b>Анализ типов</b><div id="phase" class="muted">Подготовка снимка…</div><button id="cancelTypes" class="border wide">Остановить</button>';
-  const began = Date.now();
-  let fetching = false;
-  const check = setInterval(async () => {
-    if (fetching) return;
-    fetching = true;
+  checking = true;
+  typeError = '';
+  $('types').textContent = 'Типы …';
+  const start = Date.now(),
+    initial = rawGraph;
+  let polling = false;
+  const timer = setInterval(async () => {
+    if (polling) return;
+    polling = true;
     try {
-      const processed = await request('/types/status');
-      if ($('phase'))
+      const count = await request('/types/status');
+      if (checking && initial === rawGraph && $('phase'))
         $('phase').textContent =
-          (processed ? 'Проверено файлов · ' + fmt(processed) : 'Подготовка индекса') +
-          '  ·  ' +
-          Math.round((Date.now() - began) / 1000) +
+          'Проверено файлов · ' +
+          fmt(count) +
+          ' / ' +
+          Math.round((Date.now() - start) / 1000) +
           ' с';
     } catch {
     } finally {
-      fetching = false;
+      polling = false;
     }
   }, 900);
-  $('cancelTypes').onclick = async () => {
-    $('cancelTypes').disabled = true;
-    try {
-      await request('/types/cancel', {});
-    } catch {
-      if ($('cancelTypes')) $('cancelTypes').disabled = false;
-    }
-  };
-  document.querySelector('footer').inert = true;
-  document.querySelector('main').inert = true;
-  document.querySelector('header').inert = true;
   try {
     const next = await request('/types', {});
-    rawGraph = next;
-    refreshView(filteredGraph(next, layers));
-    typeDialog();
+    if (initial !== rawGraph) return;
+    pendingGraph = next;
+    if ($('phase')) panel.close();
   } catch (e) {
-    modal('Типы не загружены', '<p>' + esc(e.message) + '</p><p>Быстрая карта остаётся доступной.</p>');
+    if (initial !== rawGraph) return;
+    typeError = e.message;
+    if ($('phase')) panel.close();
+    notify('Осталась быстрая карта · ' + typeError);
   } finally {
-    clearInterval(check);
-    document.querySelector('footer').inert = false;
-    $('busy').hidden = true;
-    $('busy').textContent = 'Строю карту…';
-    document.querySelector('main').inert = false;
-    document.querySelector('header').inert = false;
+    clearInterval(timer);
+    checking = false;
+    if (initial === rawGraph) {
+      $('types').textContent = pendingGraph ? 'Типы ✓' : 'Типы';
+      applyPending();
+    }
   }
 }
 function typeEvidence(e) {
@@ -433,7 +538,11 @@ function searchIndex() {
     n.key = n.name.toLowerCase();
     n.qual = n.file == null || n.kind === 'file' ? n.key : fullname(n).toLowerCase();
     n.rel =
-      n.file == null ? n.path.toLowerCase() : n.kind === 'file' ? n.path.toLowerCase() : N[n.file].rel;
+      n.file == null
+        ? n.path.toLowerCase()
+        : n.kind === 'file'
+          ? n.path.toLowerCase()
+          : N[n.file].rel;
   }
 }
 function tree() {
@@ -482,7 +591,8 @@ function tree() {
                     ? 5
                     : n.kind === 'file' && n.rel.includes(term)
                       ? 6
-                      : words.length > 1 && words.every((w) => n.rel.includes(w) || n.qual.includes(w))
+                      : words.length > 1 &&
+                          words.every((w) => n.rel.includes(w) || n.qual.includes(w))
                         ? 7
                         : 0;
       if (score === 0 && n.qual !== term) continue;
@@ -499,7 +609,9 @@ function tree() {
         if (j === q.length) hits.push({ id: n.id, score: n.key.length });
       }
     }
-    hits.sort((a, b) => a.score - b.score || N[a.id].rel.length - N[b.id].rel.length || a.id - b.id);
+    hits.sort(
+      (a, b) => a.score - b.score || N[a.id].rel.length - N[b.id].rel.length || a.id - b.id,
+    );
     for (const { id } of hits) row(id, 0, false);
   } else if (reviewMode) {
     for (let i = 0; i < F.length; i++) row(i, 0, true);
@@ -512,7 +624,10 @@ function tree() {
       changed.filter((f) => reviewed[f.path] === f.revision && f.revision).length +
       ' / ' +
       changed.length +
-      '</b><button id="nextFile">Далее →</button>';
+      '</b><button id="nextFile">Далее →</button>' +
+      '<button class="contextToggle" id="diffContext">' +
+      (reviewContext ? 'Только изменённые' : 'Показать весь граф') +
+      '</button>';
   $('resultCount').hidden = !q;
   $('resultCount').innerHTML = q
     ? '<div class="hits">Найдено · ' +
@@ -606,7 +721,12 @@ function makeAnchor(f, range, d) {
   };
 }
 function resolveAnchor(t, d, f) {
-  if (!Number.isSafeInteger(t.start) || !Number.isSafeInteger(t.end) || t.start < 1 || t.end < t.start)
+  if (
+    !Number.isSafeInteger(t.start) ||
+    !Number.isSafeInteger(t.end) ||
+    t.start < 1 ||
+    t.end < t.start
+  )
     return null;
   const old = t.side === 'old',
     a = sourceLines(d, f, old),
@@ -637,7 +757,9 @@ function resolveAnchor(t, d, f) {
     candidates.push({ first: i + 1, last: i + len, score });
   }
   candidates.sort((a, b) => b.score - a.score);
-  return candidates.length === 1 || candidates[0]?.score > candidates[1]?.score ? candidates[0] : null;
+  return candidates.length === 1 || candidates[0]?.score > candidates[1]?.score
+    ? candidates[0]
+    : null;
 }
 function stale(t, id) {
   t.stale = true;
@@ -909,7 +1031,9 @@ function neighborhood() {
     );
   });
   const options = (all, val) =>
-    all.map(([v, t]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${t}</option>`).join('');
+    all
+      .map(([v, t]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${t}</option>`)
+      .join('');
   $('orbit').innerHTML = `<div class="orbitBar"><label>Группировка <select id="groupMode">${options(
     [
       ['auto', 'Авто'],
@@ -994,6 +1118,8 @@ function drawOrbit() {
 }
 let orbitHistory = [new Map(), new Map()];
 function bindWorkbench() {
+  panel.addEventListener('close', applyPending);
+  source.addEventListener('close', applyPending);
   $('modeMap').onclick = () => G && chooseMap(false);
   $('modeComponents').onclick = () => G && chooseMap(true);
   $('types').onclick = () => G && typeDialog();
@@ -1028,7 +1154,11 @@ function bindWorkbench() {
       connections(inspect.lists.in.concat(inspect.lists.out).filter((i) => guess(E[i])));
     if (b.dataset.act === 'rank') rankDialog();
     if (b.dataset.seen != null) toggleSeen(+b.dataset.seen);
-    if (b.id === 'nextFile') nextFile(N[chosen].file ?? -1);
+    if (b.id === 'nextFile') nextFile(N[chosen]?.file ?? -1);
+    if (b.id === 'diffContext') {
+      reviewContext = !reviewContext;
+      mode(true);
+    }
     if (b.dataset.act === 'hnext') hunk(1);
     if (b.dataset.act === 'hprev') hunk(-1);
   });
