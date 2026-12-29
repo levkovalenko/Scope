@@ -64,6 +64,7 @@ def lookup(key):
 impl Contract {
     pub fn available(&self) -> bool { self.active }
 }
+pub fn can_use(plan: &Contract) -> bool { plan.available() }
 ''')
     price='''from pricing.rules import discounted
 from contracts.versions import latest
@@ -128,7 +129,7 @@ export function renderRow(line) {
     git('rm','-q','audit/obsolete.py')
     git('add','.')
     git('commit','-qm','Change price check')
-    put('audit/policy.py','def reportable(delta: float) -> bool:\n    return delta >= 0\n')
+    put('audit/policy.py','def reportable(delta: float) -> bool:\n    return delta >= 0\n\nfrom audit.service import review_invoice\n')
     put('api/preview.py','from audit.policy import reportable\n\ndef preview(delta):\n    return reportable(delta)\n')
     return git
 

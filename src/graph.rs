@@ -27,6 +27,7 @@ pub struct Graph {
     pub nodes: Vec<Symbol>,
     pub edges: Vec<Edge>,
     pub unresolved: usize,
+    pub cycles: Option<crate::cycles::Comparison>,
     pub architecture: crate::architecture::Architecture,
     pub semantic: Option<crate::semantic::Report>,
     #[serde(skip)]
@@ -88,14 +89,15 @@ fn paths(files: &[File]) -> Index {
     index
 }
 
-#[derive(Default)]
-struct Crate {
+#[derive(Default, Serialize)]
+pub(crate) struct Crate {
+    edition: String,
     lib: String,
     name: String,
     deps: HashMap<String, String>,
 }
-fn crates(meta: &Meta) -> HashMap<String, Crate> {
-    let mut out = HashMap::new();
+pub(crate) fn crates(meta: &Meta) -> std::collections::BTreeMap<String, Crate> {
+    let mut out = std::collections::BTreeMap::new();
     for (file, text) in &meta.manifests {
         if !file.ends_with("Cargo.toml") {
             continue;
@@ -129,6 +131,12 @@ fn crates(meta: &Meta) -> HashMap<String, Crate> {
         out.insert(
             root.into(),
             Crate {
+                edition: d
+                    .get("package")
+                    .and_then(|p| p.get("edition"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("2021")
+                    .into(),
                 name: name.replace('-', "_"),
                 lib: join(root, path),
                 deps,
@@ -139,7 +147,7 @@ fn crates(meta: &Meta) -> HashMap<String, Crate> {
 }
 fn resolve(
     index: &Index,
-    packages: &HashMap<String, Crate>,
+    packages: &std::collections::BTreeMap<String, Crate>,
     file: &File,
     spec: &str,
 ) -> Option<usize> {
@@ -234,6 +242,21 @@ pub fn analyze(root: &Path, base: &str, committed: bool, review: &str) -> Result
         return Err("Нет поддерживаемых исходников. Проверьте путь и .gitignore".into());
     }
     let mut g = link(meta, files);
+    if g.meta.git {
+        if g.files.iter().any(|f| !f.diff.status.is_empty()) || g.meta.base != g.meta.head {
+            match project::baseline(root, &g.meta.base) {
+                Ok((meta, files)) => {
+                    g.cycles = Some(crate::cycles::compare(&link(meta, files), &g))
+                }
+                Err(reason) => g
+                    .meta
+                    .warnings
+                    .push(format!("Сравнение циклов недоступно · {reason}")),
+            }
+        } else {
+            g.cycles = Some(crate::cycles::compare(&g, &g));
+        }
+    }
     g.meta.elapsed = start.elapsed().as_millis();
     Ok(g)
 }
@@ -259,6 +282,8 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
         })
         .collect::<Vec<_>>();
     let mut names: HashMap<(usize, &str), Vec<usize>> = HashMap::new();
+    let mut foreign_exports = HashMap::<&str, Vec<(usize, usize)>>::new();
+    let mut bridges = HashSet::new();
     let mut exports = HashMap::<&str, Vec<(usize, usize)>>::new();
     let mut blood: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut offsets = vec![];
@@ -266,6 +291,12 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
         let offset = nodes.len();
         offsets.push(offset);
         if files[file].diff.status != "D" {
+            for (name, id) in p.c_exports.iter().chain(&p.exports) {
+                foreign_exports
+                    .entry(name)
+                    .or_default()
+                    .push((file, offset + id));
+            }
             for (name, id) in &p.exports {
                 exports
                     .entry(name.as_str())
@@ -467,6 +498,28 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
             let mut candidates: Vec<&usize> = vec![];
             let mut proof = "local";
             let py = files[i].lang == "Python";
+            let external = if py && p.libraries.contains(&call.receiver) {
+                Some(name)
+            } else if !call.qualified {
+                p.foreign.get(name).map(String::as_str)
+            } else {
+                None
+            };
+            if let Some(symbol) = external
+                && let Some([(dest, b)]) = foreign_exports.get(symbol).map(Vec::as_slice)
+                && files[*dest].lang != files[i].lang
+            {
+                edges.push(Edge {
+                    a: from,
+                    b: *b,
+                    kind: "call",
+                    line: call.line,
+                    proof: "ffi-call",
+                    types: None,
+                });
+                bridges.insert((i, call.end_byte));
+                continue;
+            }
             if matches!(files[i].lang, "JavaScript" | "TypeScript")
                 && p.wasm.contains(&call.receiver)
                 && let Some([(_, dest)]) = exports.get(name).map(Vec::as_slice)
@@ -598,9 +651,10 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
             }
         }
     }
-    let positions = crate::semantic::Positions::new(&files, &parsed, &offsets);
+    let positions = crate::semantic::Positions::new(&files, &parsed, &offsets, &bridges);
     let mut g = Graph {
         positions,
+        cycles: None,
         semantic: None,
         architecture: Default::default(),
         meta,

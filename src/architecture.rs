@@ -17,8 +17,9 @@ type Matrix = Vec<BTreeMap<usize, f64>>;
 
 fn weight(e: &Edge) -> f64 {
     match e.proof {
-        "ts" | "pyright" => 3.0,
-        "member" | "inferred" | "namespace" => 0.25,
+        "ts" | "pyright" | "rust-analyzer" | "clangd" => 3.0,
+        "member" | "inferred" | "namespace" | "command-arg" | "source-pair" | "native-type"
+        | "wasm-export" | "ffi-call" => 0.25,
         _ if e.kind == "import" => 1.0,
         _ => 2.0,
     }

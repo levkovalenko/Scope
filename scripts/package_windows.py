@@ -39,6 +39,39 @@ def node_binary(local):
         return checked(tgz.extractfile("package/bin/node.exe").read(), NODE_HASH)
 
 
+NATIVE = {
+    "ra.zip": (
+        "https://github.com/rust-lang/rust-analyzer/releases/download/2025-08-04/rust-analyzer-x86_64-pc-windows-msvc.zip",
+        "beed0e69da3ab69e6af581fc6f37fc3ec5833fbf072301710ab58720deae16c6",
+    ),
+    "clangd.zip": (
+        "https://github.com/clangd/clangd/releases/download/19.1.2/clangd-windows-19.1.2.zip",
+        "5b6ceb0f85d63fa0c2c9aab31c29bebd41dc11da1f160ef21bc2fea93270a20d",
+    ),
+}
+
+
+def pack_native(z, cache):
+    dest = "Scope/engines/native/"
+    for name, (url, digest) in NATIVE.items():
+        if cache:
+            data = (cache / name).read_bytes()
+        else:
+            request = urllib.request.Request(url, headers={"User-Agent": "Scope-packager"})
+            with urllib.request.urlopen(request, timeout=180) as response:
+                data = response.read(128 * 1024 * 1024)
+        with ZipFile(io.BytesIO(checked(data, digest))) as source:
+            if name == "ra.zip":
+                z.writestr(dest + "bin/rust-analyzer.exe", source.read("rust-analyzer.exe"))
+            else:
+                for entry in source.namelist():
+                    path = entry.removeprefix("clangd_19.1.2/")
+                    if path in ("bin/clangd.exe", "LICENSE.TXT") or (
+                        path.startswith("lib/clang/19/") and not path.endswith("/")
+                    ):
+                        z.writestr(dest + path, source.read(entry))
+
+
 def pack_folder(z, base, folder):
     for root, dirs, names in os.walk(base):
         dirs[:] = sorted(set(dirs) - {".git", "__pycache__", "target", "node_modules"})
@@ -54,7 +87,8 @@ def check(zip_path, folder):
         names = z.namelist()
         if z.testzip() or len(set(names)) != len(names):
             raise ValueError("Invalid archive")
-        for exe in ("scope-map.exe", "WebView2Loader.dll", "engines/node.exe"):
+        for exe in ("scope-map.exe", "WebView2Loader.dll", "engines/node.exe",
+                    "engines/native/bin/rust-analyzer.exe", "engines/native/bin/clangd.exe"):
             data = z.read("Scope/" + exe)
             pos = struct.unpack_from("<I", data, 60)[0]
             if data[:2] != b"MZ" or data[pos:pos + 6] != b"PE\x00\x00\x64\x86":
@@ -66,10 +100,12 @@ def check(zip_path, folder):
     install = folder / "Scope"
     graph = folder / "smoke.json"
     subprocess.run([install / "scope-map.exe", "sample", "--semantic", "--json", graph],
-                   cwd=install, check=True, timeout=100)
+                   cwd=install, check=True, timeout=200)
     result = json.loads(graph.read_bytes())
     proofs = {e["proof"] for e in result["edges"] if e.get("types")}
-    if not {"pyright", "ts"} <= proofs or result["semantic"]["errors"]:
+    if (not {"pyright", "ts", "rust-analyzer", "clangd"} <= proofs
+            or result["semantic"]["errors"]
+            or any(s["status"] != "ok" for s in result["semantic"]["engines"])):
         raise RuntimeError(f"Missing typed targets or engine failure: {result['semantic']}")
     print("Windows CLI verified on bundled sample", result["semantic"])
 
@@ -78,6 +114,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=ROOT / "target/release")
     parser.add_argument("--node-tgz", type=Path)
+    parser.add_argument("--native-cache", type=Path, help="Local ra.zip and clangd.zip")
     parser.add_argument("--out", type=Path, default=ROOT / "out")
     args = parser.parse_args()
     args.out.mkdir(exist_ok=True, parents=True)
@@ -92,6 +129,7 @@ def main():
             z.write(args.build / "scope-map.exe", "Scope/scope-map.exe")
             z.writestr("Scope/WebView2Loader.dll", checked(dll.read_bytes(), DLL_HASH))
             z.writestr("Scope/engines/node.exe", node)
+            pack_native(z, args.native_cache)
             for name in ("README.md", "REQUIREMENTS.md", "docs/assets/components.png",
                          "docs/assets/types.png", "docs/assets/Django-LICENSE.txt"):
                 z.write(ROOT / name, "Scope/" + name)

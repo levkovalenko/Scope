@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod architecture;
+mod cycles;
 mod graph;
 mod parse;
 mod project;
@@ -85,7 +86,11 @@ fn run() -> Result<(), String> {
         semantic::refine(&mut g)?;
     } else if semantic.is_none()
         && g.files.iter().any(|f| {
-            f.diff.status != "D" && matches!(f.lang, "TypeScript" | "JavaScript" | "Python")
+            f.diff.status != "D"
+                && matches!(
+                    f.lang,
+                    "TypeScript" | "JavaScript" | "Python" | "Rust" | "C++"
+                )
         })
         && let Err(error) = semantic::refine(&mut g)
     {

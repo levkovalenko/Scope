@@ -37,12 +37,18 @@ pub struct Positions {
 struct Offsets {
     anchors: Vec<(usize, usize)>,
     sites: Vec<(usize, usize)>,
+    receivers: Vec<(usize, usize)>,
 }
 impl Positions {
-    pub fn new(files: &[File], parsed: &[Parsed], offsets: &[usize]) -> Self {
+    pub fn new(
+        files: &[File],
+        parsed: &[Parsed],
+        offsets: &[usize],
+        bridges: &HashSet<(usize, usize)>,
+    ) -> Self {
         let mut p = Self::default();
         for (i, f) in files.iter().enumerate() {
-            if f.diff.status == "D" || !matches!(f.lang, "Python" | "JavaScript" | "TypeScript") {
+            if f.diff.status == "D" || f.lang == "Blood" {
                 continue;
             }
             let mut offsets_in_file = Offsets::default();
@@ -50,10 +56,22 @@ impl Positions {
                 offsets_in_file.anchors.push((anchor, offsets[i] + j));
             }
             for call in &parsed[i].calls {
-                if parsed[i].wasm.contains(&call.receiver) {
+                if parsed[i].wasm.contains(&call.receiver) || bridges.contains(&(i, call.end_byte))
+                {
                     continue;
                 }
-                offsets_in_file.sites.push((call.end_byte, p.sites.len()));
+                let native = matches!(f.lang, "Rust" | "C++");
+                if native && let Some(byte) = call.receiver_byte {
+                    offsets_in_file.receivers.push((byte, p.sites.len()));
+                }
+                offsets_in_file.sites.push((
+                    if native {
+                        call.name_byte
+                    } else {
+                        call.end_byte
+                    },
+                    p.sites.len(),
+                ));
                 p.sites.push(Site {
                     file: i,
                     from: call.owner.map_or(i, |j| offsets[i] + j),
@@ -81,14 +99,28 @@ struct Hit {
 }
 #[derive(Deserialize)]
 pub(crate) struct Response {
+    #[serde(default)]
+    engines: Vec<Engine>,
     references: Vec<(usize, usize, usize, String)>,
     checked: Vec<usize>,
     hits: Vec<Hit>,
     imports: Vec<(usize, usize, usize)>,
     errors: usize,
 }
+#[derive(Serialize, Deserialize)]
+struct Engine {
+    name: String,
+    status: String,
+    files: usize,
+    hits: usize,
+    total: usize,
+    configured: usize,
+    ignored: usize,
+}
 #[derive(Serialize)]
 pub struct Report {
+    engines: Vec<Engine>,
+    unknown_native: Vec<(usize, usize)>,
     references: usize,
     pub resolved: usize,
     checked: usize,
@@ -99,6 +131,37 @@ pub struct Report {
     elapsed: u128,
     python: usize,
     web: usize,
+}
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new() -> Result<Self, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "scope-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let builder = &mut std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&dir).map_err(|e| e.to_string())?;
+        Ok(Self(dir))
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for _ in 0..15 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
 }
 fn run(payload: Vec<u8>) -> Result<Response, String> {
     #[cfg(windows)]
@@ -114,6 +177,10 @@ fn run(payload: Vec<u8>) -> Result<Response, String> {
     #[cfg(not(windows))]
     let node: PathBuf = "node".into();
     let mut cmd = Command::new(node);
+    // Own the temporary directory in the parent so cancellation and timeouts
+    // remove source copies even if the worker has been forcibly terminated.
+    let work = Scratch::new()?;
+    cmd.env("SCOPE_SCRATCH", &work.0);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -201,11 +268,15 @@ pub(crate) fn check(g: &Graph) -> Result<(Response, Instant), String> {
     let started = Instant::now();
     let positions = &g.positions;
     if positions.files.is_empty() {
-        return Err("В этом снимке нет исходников Python, TypeScript или JavaScript.".into());
+        return Err(
+            "В этом снимке нет исходников Python, TypeScript, JavaScript, Rust или C++.".into(),
+        );
     }
     #[derive(Serialize)]
     struct Input<'a> {
         id: usize,
+        lang: &'a str,
+        changed: bool,
         path: &'a str,
         text: &'a str,
         #[serde(flatten)]
@@ -214,14 +285,20 @@ pub(crate) fn check(g: &Graph) -> Result<(Response, Instant), String> {
     #[derive(Serialize)]
     struct Request<'a> {
         files: Vec<Input<'a>>,
+        root: &'a str,
+        crates: std::collections::BTreeMap<String, crate::graph::Crate>,
         configs: std::collections::BTreeMap<&'a String, &'a String>,
     }
     let request = Request {
+        root: &g.meta.root,
+        crates: crate::graph::crates(&g.meta),
         files: positions
             .files
             .iter()
             .map(|(i, pos)| Input {
                 id: *i,
+                lang: g.files[*i].lang,
+                changed: !g.files[*i].diff.status.is_empty(),
                 path: &g.files[*i].path,
                 text: &g.files[*i].text,
                 positions: pos,
@@ -240,7 +317,7 @@ pub(crate) fn check(g: &Graph) -> Result<(Response, Instant), String> {
 pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Result<(), String> {
     let positions = &g.positions;
     let checked: HashSet<_> = response.checked.into_iter().collect();
-    if checked.is_empty() {
+    if checked.is_empty() && response.engines.is_empty() {
         return Err(
             "Нет совместимых файлов для второго прохода. Проверьте синтаксис и наличие Flow."
                 .into(),
@@ -250,7 +327,7 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
     let mut edges = Vec::new();
     let mut seen = HashSet::new();
     let mut errors = response.errors;
-    for h in response.hits {
+    for mut h in response.hits {
         let Some(s) = positions.sites.get(h.site) else {
             return Err("Неизвестная позиция вызова".into());
         };
@@ -262,15 +339,22 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
             errors += 1;
             continue;
         }
+        if g.nodes[h.b]
+            .parent
+            .is_some_and(|p| g.nodes[p].kind == "interface")
+        {
+            h.types.contract = true;
+        }
         edges.push(Edge {
             a: s.from,
             b: h.b,
             line: s.line,
             kind: "call",
-            proof: if g.files[s.file].lang == "Python" {
-                "pyright"
-            } else {
-                "ts"
+            proof: match g.files[s.file].lang {
+                "Python" => "pyright",
+                "Rust" => "rust-analyzer",
+                "C++" => "clangd",
+                _ => "ts",
             },
             types: Some(h.types),
         });
@@ -310,15 +394,27 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
                 b,
                 line,
                 kind: "import",
-                proof: "ts-path",
+                proof: if g.files[a].lang == "C++" {
+                    "clang-include"
+                } else {
+                    "ts-path"
+                },
                 types: None,
             });
         }
     }
+    // A module path remains useful when the file is gated by target cfg.
+    let typed_lines = edges
+        .iter()
+        .filter(|e| e.kind == "call")
+        .map(|e| (e.a, e.line))
+        .collect::<HashSet<_>>();
     // Never let an unresolved typed call fall back to an old name-only edge.
     g.edges.retain(|e| {
         // Wasm exports are resolved separately from TypeScript call sites.
-        if e.proof == "wasm-export" {
+        if matches!(e.proof, "wasm-export" | "ffi-call")
+            || (e.proof == "rust-path" && !typed_lines.contains(&(e.a, e.line)))
+        {
             return true;
         }
         if e.kind == "call" && checked.contains(&file[e.a]) {
@@ -327,7 +423,7 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
         }
         !imports.contains(&(e.a, e.line, e.b))
     });
-    g.unresolved = g.unresolved + previous - resolved;
+    g.unresolved = (g.unresolved + previous).saturating_sub(resolved);
     g.edges.extend(new_imports);
     g.edges.extend(edges);
     g.architecture = crate::architecture::detect(g);
@@ -341,7 +437,7 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
         resolved,
         references: references.len(),
         checked: checked.len(),
-        skipped: positions.files.len() - checked.len(),
+        skipped: positions.files.len().saturating_sub(checked.len()),
         calls: positions
             .sites
             .iter()
@@ -351,7 +447,22 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
         errors,
         elapsed,
         python,
-        web: checked.len() - python,
+        web: checked
+            .iter()
+            .filter(|&&i| matches!(g.files[i].lang, "JavaScript" | "TypeScript"))
+            .count(),
+        unknown_native: positions
+            .sites
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| {
+                checked.contains(&s.file)
+                    && !seen.contains(i)
+                    && matches!(g.files[s.file].lang, "Rust" | "C++")
+            })
+            .map(|(_, s)| (s.file, s.line))
+            .collect(),
+        engines: response.engines,
     });
     g.positions = Positions::default();
     Ok(())

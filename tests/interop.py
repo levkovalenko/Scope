@@ -29,7 +29,7 @@ def verify_self(g):
         assert ("web/app.js", "core/graph.blood", "wasm-export", symbol) in relationships
         assert ("core/package.blood", "core/graph.blood", "ffi", symbol) in relationships
     assert ("src/main.rs", "web/app.js", "include", "app.js") in relationships
-    assert ("src/window.rs", "src/semantic.rs", "rust-path", "check") in relationships
+    assert any(("src/window.rs","src/semantic.rs",proof,"check") in relationships for proof in ("rust-path","rust-analyzer"))
     assert ("src/semantic.rs", "engines/analyze.cjs", "command-arg", "analyze.cjs") in relationships
     assert not any(f["path"].endswith("/lib.es5.d.ts") for f in g["files"])
     assert g["meta"]["standard_libraries"] > 0
@@ -44,7 +44,7 @@ typed = graph(root)
 verify_self(typed)
 assert typed["semantic"] and typed["semantic"]["errors"] == 0
 assert any(a=="web/map.js" and b=="web/app.js" and p=="ts" for a,b,p,_ in links(typed))
-print("Self-scan", len(typed["files"]), "files,", len(typed["edges"]), "edges", typed["semantic"])
+print("Self-scan", len(typed["files"]), "files,", len(typed["edges"]), "edges", typed["semantic"]["engines"])
 
 with tempfile.TemporaryDirectory() as tmp:
     repo = Path(tmp)

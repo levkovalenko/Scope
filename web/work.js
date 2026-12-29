@@ -26,9 +26,14 @@ const guess = (e) =>
     'source-pair',
     'command-arg',
     'wasm-export',
+    'ffi-call',
     'native-type',
   ].includes(e.proof);
 const proofNames = {
+  'ffi-call': 'Граница языков · экспорт и имя C-символа',
+  'rust-analyzer': 'rust-analyzer · статическое объявление',
+  clangd: 'clangd · статическое объявление',
+  'clang-include': 'clangd · подключённый заголовок',
   'native-type': 'Ссылка на объявленный тип · по имени в области видимости',
   'source-pair': 'Скомпилированный модуль · одноимённый исходник TypeScript',
   'command-arg': 'Аргумент команды Rust · уникальное имя файла',
@@ -358,6 +363,8 @@ function staticSummary() {
       [
         'native-type',
         'wasm-export',
+        'ffi-call',
+        'clang-include',
         'ffi',
         'rust-path',
         'include',
@@ -374,6 +381,67 @@ function staticSummary() {
       ' ↗</button>',
   );
   $('staticLinks').onclick = () => connections(ids);
+}
+function engineReport(r) {
+  const states = { ok: 'готово', failed: 'ошибка', budget: 'лимит времени', missing: 'не найден' };
+  return (r.engines || [])
+    .map(
+      (
+        s,
+      ) => `<p><b class="${s.status === 'ok' ? 'green' : 'amber'}">${esc(s.name)} · ${states[s.status]}</b><br>Файлы ${fmt(s.files)} из ${fmt(s.total)} · целей ${fmt(s.hits)}
+ ${s.name === 'clangd' ? ' <br>В базе компиляции · ' + fmt(s.configured) + ' · пропущено записей и параметров · ' + fmt(s.ignored) : ''}
+ ${s.status === 'ok' ? '' : '<br>Для непроверенных файлов оставлены статические связи.'}</p>`,
+    )
+    .join('');
+}
+function updateCycles() {
+  const b = $('cycles');
+  const c = rawGraph.cycles?.[layers.strict ? 'strict' : 'inclusive'];
+  b.hidden = !c;
+  if (!c) return;
+  b.classList.toggle('amber', !!c.new_pairs);
+  b.textContent = 'Циклы · ' + (c.new_pairs ? '+' + fmt(c.new_pairs) : fmt(c.components));
+  b.title = 'Новые зависимости, замыкающие цикл · ' + fmt(c.new_pairs);
+  b.onclick = () => cycleDialog(c);
+}
+function cycleDialog(c) {
+  const main = c.paths.filter((p) => !p.internal).length;
+  modal(
+    'Циклические зависимости',
+    `
+ <div class="typeCards"><div><strong class="amber">${fmt(c.new_pairs)}</strong>новых связей между группами</div><div><strong>${fmt(c.internal_pairs)}</strong>внутри старых циклов</div><div><strong>${fmt(c.before)} → ${fmt(c.components)}</strong>циклических групп файлов</div></div>
+ <p>Первый шаг добавлен в этом сравнении. Нажмите на любой шаг, чтобы открыть его в коде.</p>
+ <div id="routes"></div>
+ <p class="muted">Сравнение всех файлов по быстрому графу ${layers.strict ? 'без эвристик' : 'с эвристиками'}. Настройка доступна в слоях. Второй проход по типам не меняет это сравнение. Для одной пары файлов показан один путь.${c.paths.length < c.new_pairs + c.internal_pairs ? ' Показано первых ' + c.paths.length + ' путей.' : ''}</p>`,
+  );
+  const block = (p, i) =>
+    `<section class="cycleRoute">${p.steps.map((s, j) => `<button data-route="${i}" data-step="${j}"><span>${j ? j + 1 : '+'}</span><div><b>${esc(s.from)}:${s.line}</b> → ${esc(s.to)}<br><small>${esc(proofNames[s.proof] || s.kind)}</small></div></button>`).join('')}</section>`;
+  const routes = c.paths.map(block);
+  $('routes').innerHTML =
+    routes.slice(0, main).join('') || '<p class="green">Новых циклов между группами нет.</p>';
+  if (main < routes.length)
+    $('routes').insertAdjacentHTML(
+      'beforeend',
+      '<details><summary>Новые связи внутри существующих циклов · ' +
+        fmt(c.internal_pairs) +
+        '</summary>' +
+        routes.slice(main).join('') +
+        '</details>',
+    );
+  $('routes').onclick = (ev) => {
+    const el = ev.target.closest('button[data-route]');
+    if (!el) return;
+    const step = c.paths[+el.dataset.route].steps[+el.dataset.step];
+    panel.close();
+    if (reviewMode && G.changesOnly && !F.some((f) => f.path === step.from)) {
+      reviewContext = true;
+      refreshView(filteredGraph(rawGraph, layers));
+    }
+    const id = F.findIndex((f) => f.path === step.from);
+    if (id < 0) return notify('Файл скрыт настройками слоёв');
+    select(id, true);
+    showCode(id, step.line);
+  };
 }
 function typeDialog() {
   const r = G.semantic;
@@ -393,12 +461,14 @@ function typeDialog() {
   if (!r) {
     const canRun =
       !snapshot &&
-      rawGraph.files.some((f) => ['Python', 'TypeScript', 'JavaScript'].includes(f.lang));
+      rawGraph.files.some((f) =>
+        ['Python', 'TypeScript', 'JavaScript', 'Rust', 'C++'].includes(f.lang),
+      );
     modal(
       'Анализ типов',
-      `<p>Для Python работает Pyright, для JavaScript и TypeScript — TypeScript Compiler API. Анализаторы читают тот же снимок в памяти. Код проекта не запускается.</p>
+      `<p>Для Python работает Pyright, для JavaScript и TypeScript — TypeScript Compiler API, для Rust — rust-analyzer, для C++ — clangd. Два последних читают временную копию исходников. Scope не запускает сборку проекта.</p>
       <p>У вызовов появятся сигнатуры и типы. Для обработанных файлов прежние связи по именам заменятся результатами анализа. Компоненты и метрики обновятся.</p>
-      <p class="muted">В Rust, C++ и Blood учитываются явные ссылки на именованные типы. Вывод типов компилятором для них пока недоступен. Проверка большого проекта может занять несколько минут. Лимит времени — 6 минут.</p>
+      <p class="muted">Для Blood доступны статические связи. Для Rust отключены build.rs и процедурные макросы, для C++ используется разрешённая часть базы компиляции. Проверка большого проекта может занять несколько минут. Лимит времени — 6 минут.</p>
       ${canRun ? '<button id="runTypes" class="accent wide">Проверить весь снимок</button>' : snapshot ? 'Этот снимок сохранён без типов. Используйте --semantic при экспорте.' : 'В проекте нет подходящих файлов.'}`,
     );
     staticSummary();
@@ -417,7 +487,7 @@ function typeDialog() {
     `<div class="typeCards"><div><strong>${fmt(r.resolved)}</strong>целей в проекте</div><div><strong>${fmt(r.checked)}</strong>файлов проверено</div><div><strong>${(r.elapsed / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</strong>второй проход</div></div>
    <p>В полном снимке для ${fmt(r.resolved)} из ${fmt(r.calls)} вызовов найдены объявления. Остальные включают внешние зависимости, неоднозначные и динамические обращения. До проверки было ${fmt(r.previous)} связей вызова в этих файлах.</p>
    <p>Ссылок на типы, базовые классы и интерфейсы · ${fmt(r.references)}<br>Pyright · ${fmt(r.python)} файлов<br>TypeScript / JavaScript · ${fmt(r.web)} файлов</p>
-   <p class="muted">Пропущено файлов JS/TS/Python · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для Rust, C++ и Blood отдельно показываются статические ссылки на именованные типы.</p>
+   ${engineReport(r)}<p class="muted">Пропущено файлов · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для Blood доступны статические ссылки и экспорты.</p>
    <button id="allTypes" class="accent wide">Вызовы с типами на карте · ${fmt(ids.length)} ↗</button>`,
   );
   autoControl();

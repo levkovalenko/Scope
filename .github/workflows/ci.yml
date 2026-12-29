@@ -16,8 +16,14 @@ jobs:
           persist-credentials: false
       - name: Set up Rust
         run: |
-          rustup toolchain install 1.89.0 --profile minimal --component rustfmt,clippy
+          rustup toolchain install 1.89.0 --profile minimal --component rustfmt,clippy,rust-analyzer
           rustup override set 1.89.0
+          echo "SCOPE_RUST_ANALYZER=$(rustup which rust-analyzer)" >> "$GITHUB_ENV"
+          if ! command -v clangd-18; then
+            sudo apt-get update
+            sudo apt-get install -y clangd-18
+          fi
+          echo "SCOPE_CLANGD=$(command -v clangd-18)" >> "$GITHUB_ENV"
       - name: Set up Chromium
         run: |
           node --version
@@ -38,7 +44,7 @@ jobs:
         run: |
           rustup toolchain install 1.89.0 --profile minimal
           cargo +1.89.0 build --release --locked
-      - name: Test the packaged CLI and both language engines on Windows
+      - name: Test the packaged CLI and four language engines on Windows
         env:
           PYTHONUTF8: '1'
         run: python scripts/package_windows.py

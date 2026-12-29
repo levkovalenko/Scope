@@ -11,3 +11,5 @@ The versions of Rust dependencies are locked in Cargo.lock. Cargo.txt lists depe
 - https://github.com/tree-sitter/tree-sitter-typescript
 - https://github.com/tree-sitter/tree-sitter-rust
 - Microsoft.Web.WebView2 SDK 1.0.3650.58. The x64 WebView2Loader.dll included in the Windows release was checked against the NuGet archive. The runtime itself is not bundled.
+- rust-analyzer standalone for Windows x64, release [2025-08-04](https://github.com/rust-lang/rust-analyzer/releases/tag/2025-08-04). MIT or Apache 2.0, see rust-analyzer-MIT.txt and rust-analyzer-APACHE.txt.
+- [clangd 19.1.2](https://github.com/clangd/clangd/releases/tag/19.1.2) and its resource headers. Apache 2.0 with LLVM exceptions, see engines/native/LICENSE.TXT in the archive. Checksums of both downloads are pinned in scripts/package_windows.py.

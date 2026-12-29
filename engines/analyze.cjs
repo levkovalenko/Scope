@@ -2,11 +2,12 @@
 // Consume an immutable snapshot. No project packages, configuration code or language plugins are loaded.
 const fs = require('node:fs'),
   path = require('node:path').posix;
-const { files, configs } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { files, configs, crates, root: sourceRoot } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = { references: [], hits: [], imports: [], checked: [], errors: 0 };
-const py = [],
+const native = [], py = [],
   web = [];
 for (const f of files) {
+  if (f.lang==='Rust'||f.lang==='C++') {native.push(f);continue;}
   f.path = '/repo/' + f.path;
   // Tree-sitter uses UTF-8 bytes, both language engines address UTF-16 code units.
   const positions = [...f.sites, ...f.anchors].sort((a, b) => a[0] - b[0]);
@@ -269,4 +270,8 @@ function checkWeb() {
   }
 }
 if (web.length) checkWeb();
-process.stdout.write(JSON.stringify(out));
+async function finish() {
+  if(native.length)await require('./native.cjs').analyze({files:native,configs,crates,sourceRoot},out,advance);
+  process.stdout.write(JSON.stringify(out));
+}
+finish().catch(err=>{console.error(err.message);process.exitCode=1;});

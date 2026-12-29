@@ -126,7 +126,9 @@ async function scan(opts = {}) {
       !g.semantic &&
       autoCheck() &&
       g.files.some(
-        (f) => f.diff.status !== 'D' && ['Python', 'JavaScript', 'TypeScript'].includes(f.lang),
+        (f) =>
+          f.diff.status !== 'D' &&
+          ['Python', 'JavaScript', 'TypeScript', 'Rust', 'C++'].includes(f.lang),
       )
     )
       runTypes();
@@ -334,8 +336,16 @@ function load(g) {
   if (load.architecture !== layers.architecture)
     $('near').checked = layers.architecture && roots.length > 7;
   load.architecture = layers.architecture;
-  $('types').textContent = g.semantic ? 'Типы ✓' : checking ? 'Типы …' : 'Типы';
-  $('types').classList.toggle('green', !!g.semantic);
+  const partial = g.semantic?.engines?.some((s) => s.status !== 'ok');
+  $('types').textContent = g.semantic
+    ? partial
+      ? 'Типы · частично'
+      : 'Типы ✓'
+    : checking
+      ? 'Типы …'
+      : 'Типы';
+  $('types').classList.toggle('amber', !!partial);
+  $('types').classList.toggle('green', !!g.semantic && !partial);
   $('modeMap').classList.toggle('selectedMode', !orbit && !layers.architecture);
   $('modeComponents').classList.toggle('selectedMode', !orbit && layers.architecture);
 
@@ -389,6 +399,7 @@ function load(g) {
   if (layers.architecture)
     $('status').textContent =
       fmt(g.architecture.groups) + ' групп   ·   ' + $('status').textContent;
+  updateCycles();
   $('diag').textContent = 'Весь проект · ' + fmt(g.unresolved) + ' без адресата ↗';
   $('num').textContent = notes.filter((n) => !n.done).length;
   $('changes').textContent = 'Изменения ' + F.filter((f) => f.diff.status).length;
@@ -846,6 +857,8 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
       (!e.types &&
         ![
           'wasm-export',
+          'ffi-call',
+          'clang-include',
           'ffi',
           'native-type',
           'rust-path',
@@ -858,9 +871,17 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
     if (!typedLines.has(e.line)) typedLines.set(e.line, []);
     typedLines.get(e.line).push(i);
   });
+  const unknown = new Set(
+    (G.semantic?.unknown_native || [])
+      .filter(([id]) => id === (f.origin ?? n.file))
+      .map(([, line]) => line),
+  );
   function evidence(line) {
+    const unresolved = unknown.has(line)
+      ? '<small class="muted missingType" title="Один из вызовов не удалось связать с объявлением в снимке. Возможна внешняя зависимость.">? цель не найдена</small>'
+      : '';
     const ids = typedLines.get(line);
-    if (!ids) return '';
+    if (!ids) return unresolved;
     const e = E[ids[0]],
       types = e.types;
     const label = types
@@ -870,7 +891,10 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
         N[e.b].name +
         ' · ' +
         N[e.b].path.split('/').pop();
-    return `<button class="typeLink" data-typed="${line}" title="${esc(label)}">↗ ${esc(label)}${ids.length > 1 ? '  +' + (ids.length - 1) : ''}</button>`;
+    return (
+      unresolved +
+      `<button class="typeLink" data-typed="${line}" title="${esc(label)}">↗ ${esc(label)}${ids.length > 1 ? '  +' + (ids.length - 1) : ''}</button>`
+    );
   }
   $('code').typeLines = typedLines;
   function fill() {

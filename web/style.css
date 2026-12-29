@@ -1760,3 +1760,60 @@ input[type='checkbox'] {
     flex-wrap: wrap;
   }
 }
+
+#cycles {
+  white-space: nowrap;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+#panel:has(#routes) {
+  width: 690px;
+}
+#routes summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+.cycleRoute {
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.cycleRoute button {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  padding: 10px 14px;
+  align-items: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 0;
+}
+.cycleRoute button + button {
+  border-top: 1px solid var(--line);
+}
+.cycleRoute button:first-child {
+  color: #ffd492;
+  background: #f3be6612;
+}
+.cycleRoute button:hover {
+  background: #29404c;
+}
+.cycleRoute span {
+  font: 14px var(--mono);
+  width: 18px;
+}
+.cycleRoute b {
+  font: 13px var(--mono);
+}
+.cycleRoute small {
+  color: var(--dim);
+  font-size: 12px;
+}
+.missingType {
+  margin-left: 12px;
+  font-size: 11px;
+  user-select: none;
+}

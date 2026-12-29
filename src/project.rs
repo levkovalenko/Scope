@@ -28,6 +28,8 @@ pub struct Meta {
     pub elapsed: u128,
     #[serde(skip)]
     pub manifests: HashMap<String, String>,
+    #[serde(skip)]
+    pub root: String,
 }
 #[derive(Serialize, Default)]
 pub struct Change {
@@ -99,6 +101,7 @@ fn excluded(p: &str) -> bool {
 fn manifest(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
     name == "Cargo.toml"
+        || name == "compile_commands.json"
         || ((name.starts_with("tsconfig") || name.starts_with("jsconfig"))
             && name.ends_with(".json"))
 }
@@ -111,7 +114,7 @@ fn tree(root: &Path, rev: &str, meta: &mut Meta) -> Result<Inventory, String> {
         let fields: Vec<_> = info.split_whitespace().collect();
         if fields.len() != 4
             || !fields[0].starts_with("100")
-            || excluded(path)
+            || (excluded(path) && path != "build/compile_commands.json")
             || (!manifest(path) && language(path).is_none())
         {
             continue;
@@ -199,6 +202,15 @@ fn work(root: &Path, meta: &mut Meta) -> BTreeMap<String, String> {
         if manifest(&key) || language(&key).is_some() {
             names.push((key, e.into_path()))
         }
+    }
+    let db = root.join("build/compile_commands.json");
+    if root
+        .join("build")
+        .symlink_metadata()
+        .is_ok_and(|s| s.is_dir())
+        && db.symlink_metadata().is_ok_and(|s| s.is_file())
+    {
+        names.push(("build/compile_commands.json".into(), db));
     }
     let files = names
         .into_par_iter()
@@ -309,6 +321,45 @@ fn fetch_review(root: &Path, url: &str) -> Result<(String, String), String> {
     ))
 }
 
+fn library(path: &str, text: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.starts_with("lib.")
+        && name.ends_with(".d.ts")
+        && text.contains("Copyright (c) Microsoft Corporation")
+        && text.contains(r#"reference no-default-lib="true""#)
+}
+pub fn baseline(root: &Path, rev: &str) -> Result<(Meta, Vec<File>), String> {
+    let mut meta = Meta::default();
+    let entries = tree(root, rev, &mut meta)?;
+    let mut files = vec![];
+    for (path, text) in blobs(root, &entries)?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>()
+    {
+        if manifest(&path) {
+            meta.manifests.insert(path, text);
+            continue;
+        }
+        if library(&path, &text) {
+            continue;
+        }
+        let Some((lang, _)) = language(&path) else {
+            continue;
+        };
+        files.push(File {
+            lines: text.lines().count(),
+            path,
+            text,
+            lang,
+            errors: 0,
+            churn: 0,
+            revision: String::new(),
+            diff: Change::default(),
+        });
+    }
+    Ok((meta, files))
+}
+
 pub fn collect(
     root: &Path,
     base: &str,
@@ -320,6 +371,12 @@ pub fn collect(
         return Err("Выберите папку с проектом".into());
     }
     let mut meta = Meta {
+        root: root
+            .canonicalize()
+            .unwrap_or(root.into())
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .into(),
         title: root
             .file_name()
             .unwrap_or_default()
@@ -421,13 +478,8 @@ pub fn collect(
     // The TS worker already supplies its own standard library. Do not rank
     // vendored copies as project declarations. Keep changed files for review.
     sources.retain(|path, text| {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        let stdlib = name.starts_with("lib.")
-            && name.ends_with(".d.ts")
-            && text.contains("Copyright (c) Microsoft Corporation")
-            && text.contains(r#"reference no-default-lib="true""#)
-            && !changes.contains(path)
-            && (!meta.git || old.contains_key(path));
+        let stdlib =
+            library(path, text) && !changes.contains(path) && (!meta.git || old.contains_key(path));
         meta.standard_libraries += usize::from(stdlib);
         !stdlib
     });

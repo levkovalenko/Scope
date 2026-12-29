@@ -38,6 +38,8 @@ pub struct Symbol {
 }
 pub struct Call {
     pub end_byte: usize,
+    pub name_byte: usize,
+    pub receiver_byte: Option<usize>,
     pub name: String,
     pub owner: Option<usize>,
     pub line: usize,
@@ -60,6 +62,9 @@ pub struct Parsed {
     pub type_refs: Vec<(String, usize, Option<usize>)>,
     pub commands: Vec<(String, usize, Option<usize>)>,
     pub exports: Vec<(String, usize)>,
+    pub c_exports: Vec<(String, usize)>,
+    pub foreign: std::collections::HashMap<String, String>,
+    pub libraries: std::collections::HashSet<String>,
     pub ffi: Vec<(String, usize)>,
     pub embeds: Vec<(String, usize, Option<usize>)>,
     pub wasm: std::collections::HashSet<String>,
@@ -93,6 +98,13 @@ fn definition(n: Node, lang: &str, s: &str) -> Option<(String, &'static str, usi
         | "generator_function_declaration"
         | "function_item"
         | "fn_item" => "function",
+        "declaration" | "field_declaration"
+            if lang == "C++"
+                && n.child_by_field_name("declarator")
+                    .is_some_and(|d| d.kind() == "function_declarator") =>
+        {
+            "function"
+        }
         "method_definition"
         | "abstract_method_signature"
         | "method_signature"
@@ -134,6 +146,67 @@ fn definition(n: Node, lang: &str, s: &str) -> Option<(String, &'static str, usi
         return None;
     }
     Some((value.to_owned(), kind, name.start_byte()))
+}
+// Only explicit C linkage can cross a language boundary by symbol name.
+fn c_link(n: Node, s: &str, lang: &str, name: &str, index: usize, p: &mut Parsed) {
+    let mut parent = n.parent();
+    let mut linkage = false;
+    while let Some(node) = parent {
+        if matches!(node.kind(), "linkage_specification" | "foreign_mod_item") {
+            linkage = txt(node, s)
+                .trim_start_matches("unsafe ")
+                .starts_with("extern \"C\"");
+            break;
+        }
+        if !matches!(node.kind(), "declaration_list" | "attribute_item") {
+            break;
+        }
+        parent = node.parent();
+    }
+    if lang == "C++" && linkage {
+        if n.kind() == "function_definition" {
+            p.c_exports.push((name.into(), index));
+        } else {
+            p.foreign.insert(name.into(), name.into());
+        }
+    }
+    if lang != "Rust" {
+        return;
+    }
+    let mut prev = n.prev_named_sibling();
+    let mut raw = false;
+    let mut symbol = None;
+    while let Some(attr) = prev.filter(|a| a.kind() == "attribute_item") {
+        let val = txt(attr, s).replace(' ', "");
+        let body = val
+            .trim_start_matches("#[")
+            .trim_end_matches(']')
+            .trim_start_matches("unsafe(")
+            .trim_end_matches(')');
+        if body == "no_mangle" {
+            raw = true
+        }
+        if let Some((key, value)) = body.split_once('=')
+            && matches!(key, "export_name" | "link_name")
+            && let Ok(v) = serde_json::from_str::<String>(value)
+        {
+            symbol = Some(v);
+        }
+        prev = attr.prev_named_sibling()
+    }
+    if linkage && n.kind() == "function_signature_item" {
+        p.foreign
+            .insert(name.into(), symbol.unwrap_or_else(|| name.into()));
+    } else if n.kind() == "function_item"
+        && (raw || symbol.is_some())
+        && txt(n, s)
+            .split('{')
+            .next()
+            .is_some_and(|sig| sig.contains("extern \"C\""))
+    {
+        p.c_exports
+            .push((symbol.unwrap_or_else(|| name.into()), index));
+    }
 }
 fn spec(n: Node, s: &str) -> Option<String> {
     let raw = txt(n, s);
@@ -351,6 +424,9 @@ pub fn parse(path: &str, s: &str) -> Parsed {
                 kind = "method"
             }
             let idx = result.symbols.len();
+            if matches!(lang, "Rust" | "C++") && matches!(kind, "function" | "method") {
+                c_link(n, s, lang, &name, idx, &mut result);
+            }
             result.symbols.push(Symbol {
                 name,
                 kind,
@@ -391,6 +467,17 @@ pub fn parse(path: &str, s: &str) -> Parsed {
             && let Some(lhs) = n.child_by_field_name("left")
             && lhs.kind() == "identifier"
         {
+            if let Some(target) = n
+                .child_by_field_name("right")
+                .filter(|r| r.kind() == "call")
+                .and_then(|r| r.child_by_field_name("function"))
+                && matches!(
+                    txt(target, s),
+                    "ctypes.CDLL" | "ctypes.WinDLL" | "ctypes.PyDLL"
+                )
+            {
+                result.libraries.insert(txt(lhs, s).into());
+            }
             let value = n
                 .child_by_field_name("right")
                 .filter(|r| r.kind() == "call")
@@ -432,14 +519,25 @@ pub fn parse(path: &str, s: &str) -> Parsed {
             if !name.is_empty() && name.len() < 160 {
                 result.calls.push(Call {
                     end_byte: n.end_byte(),
+                    name_byte: leaf(target).start_byte(),
+                    receiver_byte: target
+                        .child_by_field_name("value")
+                        .or_else(|| target.child_by_field_name("argument"))
+                        .filter(|v| matches!(v.kind(), "identifier" | "self" | "this"))
+                        .map(|v| v.start_byte()),
                     name: name.into(),
                     owner,
-                    line,
+                    line: if matches!(lang, "Rust" | "C++") {
+                        leaf(target).start_position().row + 1
+                    } else {
+                        line
+                    },
                     qualified: txt(target, s) != name,
                     receiver: target
                         .child_by_field_name("object")
                         .or_else(|| target.child_by_field_name("value"))
                         .or_else(|| target.child_by_field_name("path"))
+                        .or_else(|| target.child_by_field_name("argument"))
                         .map(|r| txt(r, s))
                         .filter(|r| r.len() < 160)
                         .unwrap_or_default()
