@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Set up Rust
@@ -31,10 +31,72 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Build Windows desktop application
         run: |
           rustup toolchain install 1.89.0 --profile minimal
           cargo +1.89.0 build --release --locked
+      - name: Test the packaged CLI and both language engines on Windows
+        env:
+          PYTHONUTF8: '1'
+        run: python scripts/package_windows.py
+      - name: Save tested archive
+        if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Scope v')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scope-win-x64
+          path: out/Scope-*-win-x64.zip
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  prerelease:
+    needs: [verify, windows]
+    if: >-
+      github.repository == 'levkovalenko/Scope' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      startsWith(github.event.head_commit.message, 'Release Scope v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check version and collect release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git log -1 --format=%s)" = "Release Scope v$version"
+          test -s "releases/v$version.md"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
+            echo "Tag v$version already exists. Stopping."
+            exit 1
+          fi
+          gh run download "$GITHUB_RUN_ID" --name scope-win-x64 --dir out
+          for file in docs/assets/"Scope-$version-"*.html docs/assets/"Scope-$version-"*.mp4; do
+            if [[ -f "$file" ]]; then cp "$file" out/; fi
+          done
+          cd out
+          unzip -tq "Scope-$version-win-x64.zip"
+          sha256sum "Scope-$version-"* > SHA256SUMS
+          cat SHA256SUMS
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease \
+            --title "Scope $VERSION" --notes-file "releases/v$VERSION.md" \
+            out/"Scope-$VERSION-"* out/SHA256SUMS
+          gh release view "v$VERSION" --json url,tagName,isDraft,isPrerelease,assets \
+            --jq '{url,tagName,isDraft,isPrerelease,files:[.assets[]|{name,size,state}]}'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA"

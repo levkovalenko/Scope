@@ -19,7 +19,7 @@ with sync_playwright() as pw:
           const start=performance.now();
           function check(){
            if (performance.now()-start>4500) return fail(Error('Camera timeout'));
-           if(G && !mapState.animation && !frame)return ok(true);
+           if (G && !mapState.animation && !frame && canvas.clientWidth === W && canvas.clientHeight === H) return ok(true);
            requestAnimationFrame(check)
           }
           requestAnimationFrame(check)
