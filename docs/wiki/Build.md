@@ -27,13 +27,14 @@ cd ..
 
 ```sh
 target/release/scope-map ./project --json graph.json
+target/release/scope-map ./project --fast --json fast-graph.json
 target/release/scope-map ./project --semantic --json typed-graph.json
 target/release/scope-map ./project --base main --committed --html branch.html
 target/release/scope-map ./project --base main --html combined.html
 target/release/scope-map ./project --base origin/main --review https://gitlab.example.org/team/project/-/merge_requests/12 --json review-graph.json
 ```
 
-CLI создаёт только новые выходные файлы. Без флагов вывода на Windows открывается приложение, на Linux граф печатается в stdout. В Windows PowerShell для ожидания GUI-процесса при экспорте используйте Start-Process с -Wait.
+По умолчанию CLI проверяет типы в поддерживаемых файлах и сохраняет быстрый граф с предупреждением при сбое анализатора. `--fast` отключает этот проход, `--semantic` требует его успеха при наличии подходящих файлов. В проекте только на Rust, C++ или Blood остаётся статический граф. CLI создаёт только новые выходные файлы. Без флагов вывода на Windows открывается приложение, на Linux граф печатается в stdout. В Windows PowerShell для ожидания GUI-процесса при экспорте используйте Start-Process с -Wait.
 
 **Конфиденциальность.** HTML содержит полные тексты файлов и именованные узлы деревьев. Используйте его для небольших проектов. В окне Windows детали запрашиваются по одному файлу. Граф JSON включает строки удаления и пути, а ревью может содержать выделенный код. Перед передачей проверяйте содержимое. Автоматической отправки результатов нет. Замечания сохраняются в localStorage профиля WebView2 по ключу папки. В автономном HTML они зависят от браузера и расположения файла. Экспорт JSON служит переносимой копией.
 
@@ -50,6 +51,9 @@ python3 tests/browser.py /tmp/demo.html /path/to/chromium
 python3 tests/canvas.py /tmp/demo.html /path/to/chromium
 python3 tests/workbench.py /tmp/demo.html /path/to/chromium
 python3 tests/components.py /tmp/demo.html /path/to/chromium
+python3 tests/threads.py /tmp/demo.html /path/to/chromium
+python3 tests/background.py /tmp/demo.html /path/to/chromium
+python3 tests/interop.py target/release/scope-map
 python3 tests/bench.py target/release/scope-map 1000 10000
 ```
 

@@ -58,6 +58,9 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
     assert p.locator('[data-thread]').count()==1
     p.check('#delta')
     assert p.locator('[data-thread]').count()==2
+    p.click('[data-act=around]')
+    p.wait_for_selector('.hub')
+    assert p.evaluate("reviewMode && F.length===18 && N[chosen].name==='engine.py'")
     p.reload()
     p.wait_for_selector('#tree [data-node]')
     p.click('#review')

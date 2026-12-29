@@ -293,6 +293,7 @@ function explainGroup() {
   );
 }
 function refreshView(g, restore = true) {
+  const wasOrbit = orbit;
   const old = N[chosen],
     was = reviewMode,
     q = $('find').value;
@@ -308,6 +309,7 @@ function refreshView(g, restore = true) {
       : -1;
   if (id >= 0) select(id, true);
   else tree();
+  if (wasOrbit) setOrbit(true);
 }
 function chooseMap(architecture) {
   const changed = architecture !== layers.architecture;
@@ -943,6 +945,11 @@ function trace() {
 let orbitSides = [[], []],
   orbitLimit = 4;
 function setOrbit(on) {
+  if (on && G?.changesOnly) {
+    // Use the full graph when following callers from a restricted diff.
+    reviewContext = true;
+    refreshView(filteredGraph(rawGraph, layers));
+  }
   orbit = !!on;
   $('modeMap').classList.toggle('selectedMode', !orbit && !layers.architecture);
   $('modeComponents').classList.toggle('selectedMode', !orbit && layers.architecture);
