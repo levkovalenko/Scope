@@ -1,0 +1,24 @@
+# Руководство Scope
+
+Scope строит локальную карту проекта и помогает проследить изменения от вызова до объявления.
+
+| Задача | Открыть |
+|---|---|
+| Открыть проект и найти метод | [Первые шаги и навигация](Guide.md) |
+| Проверить ветку, MR или рабочую копию | [Сравнение и замечания](Review.md) |
+| Понять, почему файлы сгруппированы вместе | [Компоненты, типы и метрики](Architecture.md) |
+| Собрать приложение и запустить CLI | [Сборка и тесты](Build.md) |
+| Сверить точность и скорость | [Требования и результаты измерений](../../REQUIREMENTS.md) |
+| Предложить изменение | [Правила разработки](../../CONTRIBUTING.md) |
+
+## План работы
+
+- [#1 · Измерить отзывчивость окна Windows на проектах от 1 000 до 10 000 файлов](https://github.com/levkovalenko/Scope/issues/1)
+- [#2 · Показывать новые циклические зависимости в изменениях](https://github.com/levkovalenko/Scope/issues/2)
+- [#3 · Обновлять индекс только для изменённых файлов и затронутых зависимостей](https://github.com/levkovalenko/Scope/issues/3)
+- [#4 · Разрешать методы и типы Rust через rust-analyzer](https://github.com/levkovalenko/Scope/issues/4)
+- [#5 · Добавить семантику C++ с учётом compile_commands.json](https://github.com/levkovalenko/Scope/issues/5)
+- [#6 · Подготовить публикацию замечаний в GitHub PR и GitLab MR](https://github.com/levkovalenko/Scope/issues/6)
+- [#7 · Проверить качество автоматического выделения архитектурных компонент](https://github.com/levkovalenko/Scope/issues/7)
+
+[Сборки Windows](https://github.com/levkovalenko/Scope/releases) · [Все задачи](https://github.com/levkovalenko/Scope/issues)

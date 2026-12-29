@@ -1,0 +1,75 @@
+# Сборка, CLI и тесты
+
+[Руководство](Home.md) · [Скачать сборку](https://github.com/levkovalenko/Scope/releases) · [Задачи](https://github.com/levkovalenko/Scope/issues)
+
+## Сборка из исходников
+
+Для повторения сборки использовались Rust 1.89.0, Cargo.lock, компилятор C и системный линкер. На Windows подходит Rust MSVC и Visual Studio Build Tools с C++. Под Linux использовался GCC. Установка Rust, зависимостей Cargo и Git требует собственного окружения. Для готового интерфейса npm не требуется. На Linux для проверки типов нужен Node.js 22 или 24 в PATH. При самостоятельной сборке под Windows поместите папку engines с Node.js рядом с программой, см. engines/README.md. Предварительно собранный модуль Blood уже в web/graph.wasm.
+
+```sh
+cargo build --locked --release
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+Для повторной сборки аналитики с Blood 0.0.26, Clang и wasm-ld выполните следующие команды перед сборкой Rust.
+
+```sh
+cd core
+blood check
+blood build atlas --target wasm32-unknown-unknown --emit cdylib -o ../web/graph.wasm
+cd ..
+```
+
+При кросс-компиляции x86_64-pc-windows-gnu требуется MinGW-w64. Скопируйте рядом с exe соответствующую x64 WebView2Loader.dll из каталога сборки webview2-com-sys. В подготовленном архиве она уже есть.
+
+## CLI
+
+```sh
+target/release/scope-map ./project --json graph.json
+target/release/scope-map ./project --semantic --json typed-graph.json
+target/release/scope-map ./project --base main --committed --html branch.html
+target/release/scope-map ./project --base main --html combined.html
+target/release/scope-map ./project --base origin/main --review https://gitlab.example.org/team/project/-/merge_requests/12 --json review-graph.json
+```
+
+CLI создаёт только новые выходные файлы. Без флагов вывода на Windows открывается приложение, на Linux граф печатается в stdout. В Windows PowerShell для ожидания GUI-процесса при экспорте используйте Start-Process с -Wait.
+
+**Конфиденциальность.** HTML содержит полные тексты файлов и именованные узлы деревьев. Используйте его для небольших проектов. В окне Windows детали запрашиваются по одному файлу. Граф JSON включает строки удаления и пути, а ревью может содержать выделенный код. Перед передачей проверяйте содержимое. Автоматической отправки результатов нет. Замечания сохраняются в localStorage профиля WebView2 по ключу папки. В автономном HTML они зависят от браузера и расположения файла. Экспорт JSON служит переносимой копией.
+
+## Проверки
+
+Для интеграционных тестов нужны Python 3 и Git. Браузерный сценарий дополнительно использует Playwright и Chromium. Для запуска полного набора в Linux нужны Node.js 22 или 24, Python 3.11+ и Chromium. У тестовых Git-репозиториев нет внешних зависимостей.
+
+```sh
+python3 tests/verify.py target/release/scope-map
+python3 tests/semantic.py target/release/scope-map
+python3 tests/fixture.py /tmp/invoice-audit
+target/release/scope-map /tmp/invoice-audit --base main --semantic --html /tmp/demo.html
+python3 tests/browser.py /tmp/demo.html /path/to/chromium
+python3 tests/canvas.py /tmp/demo.html /path/to/chromium
+python3 tests/workbench.py /tmp/demo.html /path/to/chromium
+python3 tests/components.py /tmp/demo.html /path/to/chromium
+python3 tests/bench.py target/release/scope-map 1000 10000
+```
+
+Граница проверок и дальнейший план описаны в [REQUIREMENTS.md](../../REQUIREMENTS.md). Источники грамматик и лицензии указаны в [notices](../../notices/Sources.md).
+
+### Полная проверка в Linux
+
+В активном виртуальном окружении с установленным Rust выполните следующие команды из корня проекта.
+
+```sh
+rustup component add clippy rustfmt
+python3 -m pip install playwright==1.62.0
+python3 -m playwright install --with-deps chromium
+bash scripts/check.sh
+```
+
+Переменная `CHROMIUM` позволяет указать путь к готовому исполняемому файлу Chromium.
+
+### Переносимый архив Windows
+
+После `cargo build --locked --release` выполните `python scripts/package_windows.py` из корня проекта. Требуются Python 3.11+, Git, доступ к реестру npm или локальный архив `--node-tgz node-win-x64-22.22.0.tgz`. Скрипт проверяет контрольные суммы, собирает ZIP в `out/`, распаковывает его на Windows и проверяет семантический анализ на примере из архива. Для кросс-сборки задайте `--build target/x86_64-pc-windows-gnu/release`. При запуске за пределами Windows проверяются структура архива и формат бинарных файлов.
+
+[Повторная сборка анализаторов](../../engines/README.md) · [Изменения и выпуск версий](../../CONTRIBUTING.md)
