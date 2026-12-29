@@ -1,0 +1,16 @@
+/target/
+__pycache__/
+*.pyc
+*.review.json
+*.review.md
+/out/
+/.cache/
+/node_modules/
+.env
+.env.*
+!.env.example
+*.graph.json
+*.snapshot.html
+*.pdb
+.DS_Store
+Thumbs.db
