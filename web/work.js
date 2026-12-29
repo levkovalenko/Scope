@@ -56,7 +56,7 @@ const proofNames = {
   local: 'имя в файле',
   namespace: 'пространство имён',
 };
-function filteredGraph(g, options, changes = false) {
+function filteredGraph(g, options, changes = false, reveal = null) {
   const allow = (p) =>
     !(
       options.tests &&
@@ -81,7 +81,12 @@ function filteredGraph(g, options, changes = false) {
   g.nodes.forEach((v, i) => {
     if (i < g.files.length) {
       // Changed tests and generated sources always remain reviewable.
-      if (!g.files[i].diff.status && (changes || !allow(g.files[i].path))) return;
+      if (
+        g.files[i].path !== reveal &&
+        !g.files[i].diff.status &&
+        (changes || !allow(g.files[i].path))
+      )
+        return;
       files.push({ ...g.files[i], origin: i });
     } else if (ids[v.parent] < 0) return;
     ids[i] = nodes.length;
@@ -354,7 +359,11 @@ function applyPending() {
   rawGraph = pendingGraph;
   pendingGraph = null;
   refreshView(filteredGraph(rawGraph, layers, reviewMode && !reviewContext));
-  notify('Типы проверены · карта обновлена');
+  notify(
+    rawGraph.semantic?.engines?.some((s) => s.status !== 'ok')
+      ? 'Типы проверены частично · подробности в меню «Типы»'
+      : 'Типы проверены · карта обновлена',
+  );
 }
 function staticSummary() {
   const ids = [];
@@ -400,7 +409,7 @@ function updateCycles() {
   b.hidden = !c;
   if (!c) return;
   b.classList.toggle('amber', !!c.new_pairs);
-  b.textContent = 'Циклы · ' + (c.new_pairs ? '+' + fmt(c.new_pairs) : fmt(c.components));
+  b.textContent = 'Циклы · ' + (c.new_pairs ? '+' + fmt(c.new_pairs) : 'без новых');
   b.title = 'Новые зависимости, замыкающие цикл · ' + fmt(c.new_pairs);
   b.onclick = () => cycleDialog(c);
 }
@@ -409,8 +418,8 @@ function cycleDialog(c) {
   modal(
     'Циклические зависимости',
     `
- <div class="typeCards"><div><strong class="amber">${fmt(c.new_pairs)}</strong>новых связей между группами</div><div><strong>${fmt(c.internal_pairs)}</strong>внутри старых циклов</div><div><strong>${fmt(c.before)} → ${fmt(c.components)}</strong>циклических групп файлов</div></div>
- <p>Первый шаг добавлен в этом сравнении. Нажмите на любой шаг, чтобы открыть его в коде.</p>
+ <div class="typeCards"><div><strong class="amber">${fmt(c.new_pairs)}</strong>Новые связи между группами</div><div><strong>${fmt(c.internal_pairs)}</strong>Связи внутри старых циклов</div><div><strong>${fmt(c.before)} → ${fmt(c.components)}</strong>Группы с циклами</div></div>
+ ${c.paths.length ? '<p>Плюс отмечает новую зависимость. Нажмите на любой шаг, чтобы открыть строку в коде.</p>' : ''}
  <div id="routes"></div>
  <p class="muted">Сравнение всех файлов по быстрому графу ${layers.strict ? 'без эвристик' : 'с эвристиками'}. Настройка доступна в слоях. Второй проход по типам не меняет это сравнение. Для одной пары файлов показан один путь.${c.paths.length < c.new_pairs + c.internal_pairs ? ' Показано первых ' + c.paths.length + ' путей.' : ''}</p>`,
   );
@@ -433,9 +442,9 @@ function cycleDialog(c) {
     if (!el) return;
     const step = c.paths[+el.dataset.route].steps[+el.dataset.step];
     panel.close();
-    if (reviewMode && G.changesOnly && !F.some((f) => f.path === step.from)) {
-      reviewContext = true;
-      refreshView(filteredGraph(rawGraph, layers));
+    if (!F.some((f) => f.path === step.from)) {
+      if (reviewMode) reviewContext = true;
+      refreshView(filteredGraph(rawGraph, layers, false, step.from));
     }
     const id = F.findIndex((f) => f.path === step.from);
     if (id < 0) return notify('Файл скрыт настройками слоёв');
@@ -484,9 +493,9 @@ function typeDialog() {
   });
   modal(
     'Анализ типов',
-    `<div class="typeCards"><div><strong>${fmt(r.resolved)}</strong>целей в проекте</div><div><strong>${fmt(r.checked)}</strong>файлов проверено</div><div><strong>${(r.elapsed / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</strong>второй проход</div></div>
+    `<div class="typeCards"><div><strong>${fmt(r.resolved)}</strong>Цели в проекте</div><div><strong>${fmt(r.checked)}</strong>Проверенные файлы</div><div><strong>${(r.elapsed / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</strong>второй проход</div></div>
    <p>В полном снимке для ${fmt(r.resolved)} из ${fmt(r.calls)} вызовов найдены объявления. Остальные включают внешние зависимости, неоднозначные и динамические обращения. До проверки было ${fmt(r.previous)} связей вызова в этих файлах.</p>
-   <p>Ссылок на типы, базовые классы и интерфейсы · ${fmt(r.references)}<br>Pyright · ${fmt(r.python)} файлов<br>TypeScript / JavaScript · ${fmt(r.web)} файлов</p>
+   <p>Ссылок на типы, базовые классы и интерфейсы · ${fmt(r.references)}<br>Файлы Pyright · ${fmt(r.python)}<br>Файлы TypeScript / JavaScript · ${fmt(r.web)}</p>
    ${engineReport(r)}<p class="muted">Пропущено файлов · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для Blood доступны статические ссылки и экспорты.</p>
    <button id="allTypes" class="accent wide">Вызовы с типами на карте · ${fmt(ids.length)} ↗</button>`,
   );

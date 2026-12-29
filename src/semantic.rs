@@ -209,6 +209,9 @@ fn run(payload: Vec<u8>) -> Result<Response, String> {
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader};
         for msg in BufReader::new(progress).lines().map_while(Result::ok) {
+            if std::env::var_os("SCOPE_ENGINE_DEBUG").is_some() {
+                eprintln!("{msg}");
+            }
             if let Some(done) = msg.strip_prefix("files ").and_then(|v| v.parse().ok()) {
                 PROGRESS.store(done, Ordering::Relaxed);
             }
@@ -466,4 +469,40 @@ pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Resu
     });
     g.positions = Positions::default();
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+#[ignore = "requires Node and rust-analyzer"]
+fn cancel_native_pass_preserves_snapshot() {
+    // The first file advances progress only after server initialization.
+    // Keep the second busy until the same cancellation flag as in the UI is set.
+    let repo = Scratch::new().unwrap();
+    std::fs::write(repo.0.join("lib.rs"), "mod work;\npub struct Job;\n").unwrap();
+    std::fs::write(
+        repo.0.join("work.rs"),
+        format!(
+            "fn tick() {{}}\npub fn run() {{\n{}}}\n",
+            "tick();\n".repeat(2000)
+        ),
+    )
+    .unwrap();
+    let mut g = crate::graph::analyze(&repo.0, "HEAD", false, "").unwrap();
+    let before = serde_json::to_vec(&g).unwrap();
+    PROGRESS.store(0, Ordering::Relaxed);
+    let cancel = std::thread::spawn(|| {
+        let start = Instant::now();
+        while PROGRESS.load(Ordering::Relaxed) == 0 && start.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let count = PROGRESS.load(Ordering::Relaxed);
+        CANCEL.store(true, Ordering::Relaxed);
+        count
+    });
+    let outcome = refine(&mut g);
+    let count = cancel.join().unwrap();
+    CANCEL.store(false, Ordering::Relaxed);
+    assert_eq!(count, 1, "expected a running Rust analysis");
+    assert!(matches!(outcome,Err(e) if e.contains("остановлен пользователем")));
+    assert_eq!(serde_json::to_vec(&g).unwrap(), before);
 }

@@ -4,10 +4,14 @@ const fs = require('node:fs'),
   path = require('node:path').posix;
 const { files, configs, crates, root: sourceRoot } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = { references: [], hits: [], imports: [], checked: [], errors: 0 };
-const native = [], py = [],
+const native = [],
+  py = [],
   web = [];
 for (const f of files) {
-  if (f.lang==='Rust'||f.lang==='C++') {native.push(f);continue;}
+  if (f.lang === 'Rust' || f.lang === 'C++') {
+    native.push(f);
+    continue;
+  }
   f.path = '/repo/' + f.path;
   // Tree-sitter uses UTF-8 bytes, both language engines address UTF-16 code units.
   const positions = [...f.sites, ...f.anchors].sort((a, b) => a[0] - b[0]);
@@ -30,7 +34,7 @@ function emit(f, start, b, receiver, signature, result, contract = false) {
 }
 let processed = 0;
 function advance() {
-  if (++processed % 32 === 0) process.stderr.write('files ' + processed + '\n');
+  if (++processed <= 32 || processed % 32 === 0) process.stderr.write('files ' + processed + '\n');
 }
 if (py.length) {
   require('./python.cjs').analyze(py, emit, out, advance);
@@ -118,7 +122,8 @@ function checkWeb() {
     )
       dir = path.dirname(dir);
     if (!cache.has(dir)) {
-      const configFile = dir + (texts.has(dir + '/tsconfig.json') ? '/tsconfig.json' : '/jsconfig.json');
+      const configFile =
+        dir + (texts.has(dir + '/tsconfig.json') ? '/tsconfig.json' : '/jsconfig.json');
       const o = { ...opts, ...config(configFile) };
       cache.set(dir, [o, ts.createModuleResolutionCache(root, (p) => p, o)]);
     }
@@ -160,11 +165,14 @@ function checkWeb() {
       const sig = checker.getResolvedSignature(n);
       let d = sig?.getDeclaration();
       if (!sig) return;
-      if (ts.isNewExpression(n) && !d) d = checker.getTypeAtLocation(expr).getSymbol()?.valueDeclaration;
+      if (ts.isNewExpression(n) && !d)
+        d = checker.getTypeAtLocation(expr).getSymbol()?.valueDeclaration;
       if (!d) return;
       // A selected overload's signature and executable body can have distinct declarations.
       if (!d.body && d.name && (ts.isMethodDeclaration(d) || ts.isFunctionDeclaration(d))) {
-        const implementations = checker.getSymbolAtLocation(d.name)?.declarations?.filter((x) => x.body);
+        const implementations = checker
+          .getSymbolAtLocation(d.name)
+          ?.declarations?.filter((x) => x.body);
         if (implementations?.length === 1) d = implementations[0];
       }
       const b = anchor(d);
@@ -176,7 +184,8 @@ function checkWeb() {
         // Don't turn one alternative of an ambiguous union into a definitive target.
         if (
           t.isUnion() &&
-          t.types.filter((x) => !(x.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined))).length > 1
+          t.types.filter((x) => !(x.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined))).length >
+            1
         )
           return;
         receiver = show(t);
@@ -271,7 +280,15 @@ function checkWeb() {
 }
 if (web.length) checkWeb();
 async function finish() {
-  if(native.length)await require('./native.cjs').analyze({files:native,configs,crates,sourceRoot},out,advance);
+  if (native.length)
+    await require('./native.cjs').analyze(
+      { files: native, configs, crates, sourceRoot },
+      out,
+      advance,
+    );
   process.stdout.write(JSON.stringify(out));
 }
-finish().catch(err=>{console.error(err.message);process.exitCode=1;});
+finish().catch((err) => {
+  console.error(err.message);
+  process.exitCode = 1;
+});

@@ -127,11 +127,13 @@ fn main() {
     if let Err(e) = run() {
         eprintln!("{e}");
         #[cfg(windows)]
-        rfd::MessageDialog::new()
-            .set_title("Scope")
-            .set_description(&e)
-            .set_level(rfd::MessageLevel::Error)
-            .show();
+        if !std::env::args_os().any(|a| a == "--json" || a == "--html") {
+            rfd::MessageDialog::new()
+                .set_title("Scope")
+                .set_description(&e)
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+        }
         std::process::exit(1)
     }
 }

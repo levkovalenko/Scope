@@ -302,7 +302,10 @@ async function language(input, out, advance, rust) {
   };
   out.engines.push(stats);
   if (!bin) return;
-  const folder = fs.mkdtempSync(path.join(process.env.SCOPE_SCRATCH, name + '-'));
+  const folder = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(process.env.SCOPE_SCRATCH, name + '-')),
+  );
+  if (process.env.SCOPE_ENGINE_DEBUG) console.error('Starting', name);
   let server;
   try {
     for (const f of files) materialize(folder, f);
@@ -356,7 +359,12 @@ async function language(input, out, advance, rust) {
     if (process.env.SCOPE_ENGINE_DEBUG) console.error(name, e.message);
   } finally {
     if (server) await server.stop();
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 4 });
+    // The Rust owner retries deletion once the LSP process releases file handles.
+    try {
+      fs.rmSync(folder, { recursive: true, force: true, maxRetries: 4 });
+    } catch (e) {
+      if (process.env.SCOPE_ENGINE_DEBUG) console.error(name, e.message);
+    }
   }
 }
 exports.analyze = async (input, out, advance) => {

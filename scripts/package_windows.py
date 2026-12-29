@@ -99,8 +99,17 @@ def check(zip_path, folder):
         z.extractall(folder)
     install = folder / "Scope"
     graph = folder / "smoke.json"
-    subprocess.run([install / "scope-map.exe", "sample", "--semantic", "--json", graph],
-                   cwd=install, check=True, timeout=200)
+    env = {**os.environ, "SCOPE_ENGINE_DEBUG": "1"}
+    for key in ("SCOPE_RUST_ANALYZER", "SCOPE_CLANGD"):
+        env.pop(key, None)
+    try:
+        proc = subprocess.run([install / "scope-map.exe", "sample", "--semantic", "--json", graph],
+                              cwd=install, env=env, capture_output=True, timeout=100)
+    except subprocess.TimeoutExpired as exc:
+        print((exc.stderr or b"").decode("utf-8", errors="replace"), flush=True)
+        raise
+    print(proc.stderr.decode("utf-8", errors="replace"), flush=True)
+    proc.check_returncode()
     result = json.loads(graph.read_bytes())
     proofs = {e["proof"] for e in result["edges"] if e.get("types")}
     if (not {"pyright", "ts", "rust-analyzer", "clangd"} <= proofs

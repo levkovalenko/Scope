@@ -4,7 +4,7 @@
 
 ## Сборка из исходников
 
-Для повторения сборки использовались Rust 1.89.0, Cargo.lock, компилятор C и системный линкер. На Windows подходит Rust MSVC и Visual Studio Build Tools с C++. Под Linux использовался GCC. Установка Rust, зависимостей Cargo и Git требует собственного окружения. Для готового интерфейса npm не требуется. На Linux для проверки типов нужен Node.js 22 или 24 в PATH. При самостоятельной сборке под Windows поместите папку engines с Node.js рядом с программой, см. engines/README.md. Предварительно собранный модуль Blood уже в web/graph.wasm.
+Для повторения сборки использовались Rust 1.89.0, Cargo.lock, компилятор C и системный линкер. На Windows подходит Rust MSVC и Visual Studio Build Tools с C++. Под Linux использовался GCC. Установка Rust, зависимостей Cargo и Git требует собственного окружения. Для готового интерфейса npm не требуется. Готовый ZIP Windows содержит оба языковых сервера. Для сборки из исходников на Linux установите rust-analyzer через rustup и clangd через пакетный менеджер. В PATH нужны исполняемые файлы. Можно указать абсолютные пути в `SCOPE_RUST_ANALYZER` и `SCOPE_CLANGD`. На Linux для проверки типов нужен Node.js 22 или 24 в PATH. При самостоятельной сборке под Windows поместите папку engines с Node.js рядом с программой, см. engines/README.md. Предварительно собранный модуль Blood уже в web/graph.wasm.
 
 ```sh
 cargo build --locked --release
@@ -34,7 +34,7 @@ target/release/scope-map ./project --base main --html combined.html
 target/release/scope-map ./project --base origin/main --review https://gitlab.example.org/team/project/-/merge_requests/12 --json review-graph.json
 ```
 
-По умолчанию CLI проверяет типы в поддерживаемых файлах и сохраняет быстрый граф с предупреждением при сбое анализатора. `--fast` отключает этот проход, `--semantic` требует его успеха при наличии подходящих файлов. В проекте только на Rust, C++ или Blood остаётся статический граф. CLI создаёт только новые выходные файлы. Без флагов вывода на Windows открывается приложение, на Linux граф печатается в stdout. В Windows PowerShell для ожидания GUI-процесса при экспорте используйте Start-Process с -Wait.
+По умолчанию CLI проверяет типы в поддерживаемых файлах и сохраняет быстрый граф с предупреждением при сбое анализатора. `--fast` отключает этот проход, `--semantic` требует завершения основного процесса типизации при наличии подходящих файлов. Статус каждого языкового сервера проверяйте отдельно в `semantic.engines`. При отсутствии одного сервера сохраняется быстрый граф его файлов. Для Blood используется статический граф. CLI создаёт только новые выходные файлы. Без флагов вывода на Windows открывается приложение, на Linux граф печатается в stdout. В Windows PowerShell для ожидания GUI-процесса при экспорте используйте Start-Process с -Wait.
 
 **Конфиденциальность.** HTML содержит полные тексты файлов и именованные узлы деревьев. Используйте его для небольших проектов. В окне Windows детали запрашиваются по одному файлу. Граф JSON включает строки удаления и пути, а ревью может содержать выделенный код. Перед передачей проверяйте содержимое. Автоматической отправки результатов нет. Замечания сохраняются в localStorage профиля WebView2 по ключу папки. В автономном HTML они зависят от браузера и расположения файла. Экспорт JSON служит переносимой копией.
 
@@ -64,7 +64,9 @@ python3 tests/bench.py target/release/scope-map 1000 10000
 В активном виртуальном окружении с установленным Rust выполните следующие команды из корня проекта.
 
 ```sh
-rustup component add clippy rustfmt
+rustup component add clippy rustfmt rust-analyzer
+export SCOPE_RUST_ANALYZER="$(rustup which rust-analyzer)"
+export SCOPE_CLANGD="$(command -v clangd-18 || command -v clangd)"
 python3 -m pip install playwright==1.62.0
 python3 -m playwright install --with-deps chromium
 bash scripts/check.sh
@@ -74,6 +76,6 @@ bash scripts/check.sh
 
 ### Переносимый архив Windows
 
-После `cargo build --locked --release` выполните `python scripts/package_windows.py` из корня проекта. Требуются Python 3.11+, Git, доступ к реестру npm или локальный архив `--node-tgz node-win-x64-22.22.0.tgz`. Скрипт проверяет контрольные суммы, собирает ZIP в `out/`, распаковывает его на Windows и проверяет семантический анализ на примере из архива. Для кросс-сборки задайте `--build target/x86_64-pc-windows-gnu/release`. При запуске за пределами Windows проверяются структура архива и формат бинарных файлов.
+После `cargo build --locked --release` выполните `python scripts/package_windows.py` из корня проекта. Требуются Python 3.11+, Git, доступ к реестру npm или локальный архив `--node-tgz node-win-x64-22.22.0.tgz`. Для rust-analyzer и clangd нужен доступ к GitHub Releases или каталог `--native-cache` с архивами `ra.zip` и `clangd.zip` из списка `NATIVE` в скрипте. Скрипт проверяет контрольные суммы, собирает ZIP в `out/`, распаковывает его на Windows и проверяет семантический анализ на примере из архива. Для кросс-сборки задайте `--build target/x86_64-pc-windows-gnu/release`. При запуске за пределами Windows проверяются структура архива и формат бинарных файлов.
 
 [Повторная сборка анализаторов](../../engines/README.md) · [Изменения и выпуск версий](../../CONTRIBUTING.md)

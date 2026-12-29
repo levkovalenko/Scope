@@ -11,7 +11,10 @@ Scope строит локальную карту проекта и помога�
 | Сверить точность и скорость | [Требования и результаты измерений](../../REQUIREMENTS.md) |
 | Предложить изменение | [Правила разработки](../../CONTRIBUTING.md) |
 
-## Версия 0.5.0
+## Версия 0.6.0
+
+- [Новые циклы в ревью](Review.md)
+- [Сигнатуры Rust и C++ и вызовы через C ABI](Architecture.md)
 
 - [Обсуждения в коде и Diff](Review.md)
 - [Типизация и переход из JavaScript в Blood](Architecture.md)
@@ -20,10 +23,7 @@ Scope строит локальную карту проекта и помога�
 ## План работы
 
 - [#1 · Измерить отзывчивость окна Windows на проектах от 1 000 до 10 000 файлов](https://github.com/levkovalenko/Scope/issues/1)
-- [#2 · Показывать новые циклические зависимости в изменениях](https://github.com/levkovalenko/Scope/issues/2)
 - [#3 · Обновлять индекс только для изменённых файлов и затронутых зависимостей](https://github.com/levkovalenko/Scope/issues/3)
-- [#4 · Разрешать методы и типы Rust через rust-analyzer](https://github.com/levkovalenko/Scope/issues/4)
-- [#5 · Добавить семантику C++ с учётом compile_commands.json](https://github.com/levkovalenko/Scope/issues/5)
 - [#6 · Подготовить публикацию замечаний в GitHub PR и GitLab MR](https://github.com/levkovalenko/Scope/issues/6)
 - [#7 · Проверить качество автоматического выделения архитектурных компонент](https://github.com/levkovalenko/Scope/issues/7)
 

@@ -53,6 +53,13 @@ from contracts.versions import latest
 
 def lookup(key):
     return latest(load_contract(key))
+
+def check_active(library_path, active):
+    import ctypes
+    lib = ctypes.CDLL(library_path)
+    lib.is_active.argtypes = [ctypes.c_bool]
+    lib.is_active.restype = ctypes.c_bool
+    return lib.is_active(active)
 ''')
     put('contracts/versions.py','''def latest(versions):
     return max(versions, key=lambda version: version["since"])
@@ -65,6 +72,11 @@ impl Contract {
     pub fn available(&self) -> bool { self.active }
 }
 pub fn can_use(plan: &Contract) -> bool { plan.available() }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn is_active(active: bool) -> bool {
+    can_use(&Contract { id: 0, active })
+}
 ''')
     price='''from pricing.rules import discounted
 from contracts.versions import latest
@@ -88,10 +100,19 @@ def expected_price(contract, code: str) -> float | None:
     return tariff.evaluate(code)
 '''
     put('pricing/engine.py', price)
+    subtotal = '''
+def line_total(library_path, price, count):
+    import ctypes
+    lib = ctypes.CDLL(library_path)
+    lib.subtotal.argtypes = [ctypes.c_uint64, ctypes.c_uint64]
+    lib.subtotal.restype = ctypes.c_uint64
+    return lib.subtotal(price, count)
+'''
     put('pricing/rules.py','''def discounted(price: float, percent: float) -> float:
     return price * (100 - percent) / 100
-''')
+''' + subtotal)
     put('pricing/totals.blood','''namespace billing
+@export("subtotal")
 pub fn subtotal(price: u64, count: u64) -> u64 { price * count }
 pub fn total(price: u64) -> u64 { subtotal(price, 2) }
 ''')
@@ -104,9 +125,16 @@ pub fn total(price: u64) -> u64 { subtotal(price, 2) }
 ''')
     put('storage/claims.py','''def save_claim(invoice, code, difference):
     return {"invoice": invoice, "code": code, "amount": difference}
+
+def net_amount(library_path, rubles):
+    import ctypes
+    lib = ctypes.CDLL(library_path)
+    lib.net.argtypes = [ctypes.c_int]
+    lib.net.restype = ctypes.c_int
+    return lib.net(rubles)
 ''')
     put('storage/amount.cpp','''int cents(int rubles) { return rubles * 100; }
-int net(int rubles) { return cents(rubles) - 25; }
+extern "C" int net(int rubles) { return cents(rubles) - 25; }
 ''')
     put('web/table.ts','''import { formatTotal as money } from "../api/client";
 export const amountCell = (value: number) => money(value);
@@ -125,7 +153,7 @@ export function renderRow(line) {
     if percent < 0:
         raise ValueError("Negative discount")
     return round(price * (100 - percent) / 100, 2)
-''')
+''' + subtotal)
     git('rm','-q','audit/obsolete.py')
     git('add','.')
     git('commit','-qm','Change price check')

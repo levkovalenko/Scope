@@ -871,6 +871,9 @@ async function showCode(id, line = null, old = false, last = null, note = null) 
     if (!typedLines.has(e.line)) typedLines.set(e.line, []);
     typedLines.get(e.line).push(i);
   });
+  // A signature and a call can occupy one line. Lead with the resolved call.
+  for (const ids of typedLines.values())
+    if (ids.length > 1) ids.sort((a, b) => Number(!!E[b].types) - Number(!!E[a].types));
   const unknown = new Set(
     (G.semantic?.unknown_native || [])
       .filter(([id]) => id === (f.origin ?? n.file))

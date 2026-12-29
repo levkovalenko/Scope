@@ -7,6 +7,7 @@ exe="${CARGO_TARGET_DIR:-target}/release/scope-map"
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+cargo test --locked cancel_native_pass -- --ignored
 cargo build --release --locked
 python3 tests/verify.py "$exe"
 python3 tests/semantic.py "$exe"
