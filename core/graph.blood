@@ -1,0 +1,56 @@
+namespace atlas
+
+// Directed CSR, one edge per unique pair. Redistribute sinks uniformly.
+@export("pagerank")
+pub fn pagerank(offsets: [u32], edges: [u32], mut rank: [f64], mut scratch: [f64]) -> u32 {
+    let n = rank.len()
+    if n == 0 || offsets.len() != n + 1 || scratch.len() != n { return 0 }
+    let uniform = 1.0 / n.to_f64()
+    for i in 0..n { rank[i] = uniform }
+    for _step in 0..25 {
+        let lost: f64 = 0.0
+        for i in 0..n {
+            if offsets[i] == offsets[i+1] { lost += rank[i] }
+        }
+        let base = (0.15 + 0.85 * lost) * uniform
+        for i in 0..n { scratch[i] = base }
+        for i in 0..n {
+            let begin = offsets[i].to_u64()
+            let end = offsets[i+1].to_u64()
+            if begin == end { continue }
+            let weight = 0.85 * rank[i] / (end - begin).to_f64()
+            for j in begin..end {
+                let v = edges[j].to_u64()
+                scratch[v] += weight
+            }
+        }
+        for i in 0..n { rank[i] = scratch[i] }
+    }
+    1
+}
+
+// Run with reversed edges to get all dependents, forward edges to trace calls.
+// A parent of n denotes an unreachable vertex.
+@export("bfs")
+pub fn bfs(offsets: [u32], edges: [u32], root: u32, mut parent: [u32], mut queue: [u32]) -> u32 {
+    let n = parent.len()
+    if root.to_u64() >= n || offsets.len() != n + 1 || queue.len() != n { return 0 }
+    for i in 0..n { parent[i] = n.to_u32() }
+    queue[0] = root
+    parent[root.to_u64()] = root
+    let head: u64 = 0
+    let tail: u64 = 1
+    while head < tail {
+        let u = queue[head].to_u64()
+        head += 1
+        for j in offsets[u].to_u64()..offsets[u+1].to_u64() {
+            let v = edges[j].to_u64()
+            if parent[v].to_u64() == n {
+                parent[v] = u.to_u32()
+                queue[tail] = v.to_u32()
+                tail += 1
+            }
+        }
+    }
+    tail.to_u32()
+}

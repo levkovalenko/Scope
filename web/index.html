@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Scope • Карта проекта</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg
+          width="30"
+          height="30"
+          viewBox="0 0 32 32"
+          fill="none"
+          stroke="#77e0c2"
+          stroke-width="2.5"
+          stroke-linejoin="round"
+        >
+          <path d="M16 3 29 10 16 17 3 10Z" fill="#77e0c2" fill-opacity=".2" />
+          <path d="m3 16 13 7 13-7M3 22l13 7 13-7" /></svg
+        >Scope
+      </div>
+      <button id="project" title="Открыть папку">Проект</button>
+      <button id="branch" title="База сравнения"></button>
+      <div class="space"></div>
+      <div id="modes" role="group" aria-label="Вид графа">
+        <button id="modeMap" class="selectedMode">Карта</button>
+        <button id="modeComponents" title="Автоматические группы по графу зависимостей">
+          Компоненты</button
+        ><button id="modeOrbit">Окружение</button>
+      </div>
+      <button id="types" title="Уточнить цели вызовов по типам">Типы</button
+      ><button id="layers" title="Состав проекта и точность связей">Слои</button>
+      <div class="space"></div>
+      <button id="review">Замечания <b id="num">0</b></button>
+      <button class="accent" id="export">Экспорт ↓</button>
+    </header>
+    <main>
+      <aside id="left">
+        <div class="tabs">
+          <button class="on" id="all">Проект</button><button id="changes">Изменения</button>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="m12 12 5 5" /></svg
+          ><input id="find" placeholder="Файл или символ" type="search" /><kbd>/</kbd>
+        </div>
+        <div id="progress" hidden></div>
+        <div id="resultCount" hidden></div>
+        <div id="tree" class="scroll"></div>
+        <div id="summary"></div>
+      </aside>
+      <section id="view">
+        <div id="toolbar">
+          <button id="prev" title="Назад (Alt + ←)" aria-label="Назад" disabled></button>
+          <nav id="crumbs" aria-label="Путь на карте"></nav>
+          <div class="space"></div>
+          <div id="filters">
+            <select id="type" aria-label="Тип связей">
+              <option value="">Все связи</option>
+              <option value="call">Вызовы</option>
+              <option value="import">Импорты</option>
+              <option value="type">Типы и наследование</option>
+            </select>
+            <label id="neighbors" title="Только связи выбранного блока"
+              ><input id="near" type="checkbox" />Соседние</label
+            >
+          </div>
+          <button id="expand" title="Развернуть карту (G)" aria-label="Развернуть карту"></button>
+        </div>
+        <div id="plane">
+          <canvas id="map" aria-label="Интерактивная карта зависимостей"></canvas>
+          <div id="legend"><span>Входящие</span><span>Исходящие</span></div>
+          <button id="outside" hidden></button>
+          <div id="zoom" class="float">
+            <button id="minus" title="Отдалить">−</button>
+            <button id="scale" title="Вписать граф">100%</button>
+            <button id="plus" title="Приблизить">+</button>
+            <button id="fit" title="Вписать граф (F)" aria-label="Вписать граф"></button>
+          </div>
+          <canvas
+            id="mini"
+            width="300"
+            height="180"
+            aria-label="Обзор карты"
+            title="Перейти на участок карты"
+            hidden
+          ></canvas>
+          <button id="help" class="float" title="Управление и метрики">?</button>
+        </div>
+        <section id="orbit" hidden aria-label="Окружение узла"></section>
+        <div id="tooltip" hidden></div>
+      </section>
+      <aside id="right" class="scroll"></aside>
+    </main>
+    <footer><span id="status"></span><span class="space"></span><button id="diag"></button></footer>
+    <dialog id="source">
+      <div id="codehead"></div>
+      <div id="codearea">
+        <div class="scroll" id="code"></div>
+        <div class="scroll" id="ast" hidden></div>
+      </div>
+      <div id="codefoot"></div>
+    </dialog>
+    <dialog id="panel"></dialog>
+    <div id="toast" hidden></div>
+    <div id="busy">Строю карту…</div>
+    <script>
+      const snapshot = __SNAPSHOT__,
+        binary = '__WASM__';
+    </script>
+    <script>
+      /*ROUTES*/
+      /*MAP*/
+      /*WORK*/
+      /*APP*/
+    </script>
+  </body>
+</html>

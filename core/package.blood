@@ -1,0 +1,5 @@
+Package {
+    name: "atlas"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["pagerank", "bfs"] }
+}

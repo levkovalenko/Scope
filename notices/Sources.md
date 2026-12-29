@@ -1,0 +1,13 @@
+# Component sources
+
+The versions of Rust dependencies are locked in Cargo.lock. Cargo.txt lists dependencies selected for the Windows target and the notices distributed in their crate archives. The license of the original project code is left to the project owner.
+
+- Blood 0.0.26 compiler and runtime from https://github.com/anomalyco/blood/releases/tag/v0.0.26
+- The Tree-sitter Blood grammar and scanner in vendor/blood/src were copied from https://github.com/anomalyco/tree-sitter-blood (main snapshot, 2026-12-29). The original license is included.
+- https://github.com/tree-sitter/tree-sitter
+- https://github.com/tree-sitter/tree-sitter-cpp
+- https://github.com/tree-sitter/tree-sitter-python
+- https://github.com/tree-sitter/tree-sitter-javascript
+- https://github.com/tree-sitter/tree-sitter-typescript
+- https://github.com/tree-sitter/tree-sitter-rust
+- Microsoft.Web.WebView2 SDK 1.0.3650.58. The x64 WebView2Loader.dll included in the Windows release was checked against the NuGet archive. The runtime itself is not bundled.
