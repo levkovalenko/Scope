@@ -723,9 +723,11 @@ function tree() {
 
 // Review state is scoped to the comparison. Locally edited files lose their check mark.
 function loadReview() {
-  reviewKey = 'scope.seen.v1.' + storage + '.' + G.meta.base + '.' + G.meta.head;
+  const oldKey = 'scope.seen.v1.' + storage + '.' + G.meta.base + '.' + G.meta.head;
+  reviewKey = 'scope.seen.v2.' + storage;
   try {
-    reviewed = JSON.parse(localStorage.getItem(reviewKey) || '{}') || {};
+    reviewed =
+      JSON.parse(localStorage.getItem(reviewKey) || localStorage.getItem(oldKey) || '{}') || {};
   } catch {
     reviewed = {};
   }

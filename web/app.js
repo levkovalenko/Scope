@@ -98,7 +98,10 @@ async function request(path, data) {
   return json;
 }
 async function scan(opts = {}) {
-  const remoteLoad = opts.remote || opts.refresh;
+  if (switching) return;
+  if (!savePlace() && $('compose')) return;
+  switching = true;
+  const remoteLoad = opts.remote || (opts.refresh && G?.meta.remote) || opts.fromServer;
   const timer = remoteLoad ? sourceProgress() : null;
   if (opts.pick) panel.close();
   $('busy').hidden = false;
@@ -113,23 +116,46 @@ async function scan(opts = {}) {
       while (checking) await new Promise((resolve) => setTimeout(resolve, 50));
     }
     const g = snapshot ? snapshot.graph : await request('/scan', opts);
+    ++seq;
+    $('compose')?.remove();
+    source.close();
+    sourceId = sourceFile = sel = detail = null;
     document.body.classList.remove('landing');
     pendingGraph = null;
     typeError = '';
-    reviewContext = false;
+    const place = desktop ? readPlace(g.meta.key) : null;
+    reviewContext = !!place?.context;
     rawGraph = g;
-    layers = defaultLayers();
+    layers = { ...defaultLayers(), ...place?.layers };
+    if (desktop) {
+      $('type').value = place?.type || '';
+      $('near').checked = false;
+      density = place?.density || 'auto';
+      for (const b of $('density').children)
+        b.setAttribute('aria-pressed', String(b.dataset.density === density));
+      await updateTabs(g.meta.key);
+    }
     setOrbit(false);
-    const changes = !snapshot && g.meta.git && g.files.some((f) => f.diff.status);
-    load(filteredGraph(g, layers, changes));
+    const changes =
+      place?.review ?? (!snapshot && g.meta.git && g.files.some((f) => f.diff.status));
+    load(filteredGraph(g, layers, changes && !reviewContext));
     if (changes) mode(true);
     panel.close();
+    if (place) await restorePlace(place);
+    if (desktop) showLooseDraft();
     $('busy').hidden = true;
     if (!snapshot && !g.semantic && autoCheck() && g.files.some((f) => supportsTypes(f, g.meta)))
       runTypes();
   } catch (e) {
     $('busy').hidden = true;
     applyPending();
+    if (opts.resume && !opts.warm) {
+      const row = recentItems.find((i) => i.key === opts.resume);
+      if (row?.link) {
+        sourcePicker({ ...row, revision: row.head }, e.message);
+        return;
+      }
+    }
     if (opts.remote || opts.pick) {
       sourcePicker(opts.remote || {}, e.message);
       return;
@@ -143,6 +169,7 @@ async function scan(opts = {}) {
         (G ? ' ' + btn('Настроить сравнение', 'settings', 'border') : ''),
     );
   } finally {
+    switching = false;
     clearInterval(timer);
     if (opts.remote) opts.remote.token = '';
   }
@@ -374,6 +401,7 @@ function load(g) {
     notes = [];
     storageOK = false;
   }
+  if (desktop) followRenames();
   if (!storageOK) notify('Хранилище недоступно. Экспортируйте замечания перед выходом.');
   const m = g.meta;
   $('layers').title = 'Состав карты · ' + F.length + ' из ' + rawGraph.files.length + ' файлов';
@@ -710,6 +738,7 @@ function settings() {
   if (!G) return sourcePicker();
   const m = G.meta;
   if (m.remote) return sourceSettings(m);
+  if (desktop) return compareVersions(m);
   modal(
     'Сравнение Git',
     '<p>' +
@@ -1142,6 +1171,7 @@ function review() {
       btn('Экспорт ↓', 'export', 'accent') +
       '</div>',
   );
+  if (desktop) reviewArchive();
   $('upload').onchange = async (e) => {
     try {
       const pack = JSON.parse(await e.target.files[0].text());
@@ -1485,5 +1515,6 @@ panel.addEventListener('close', () => {
 if (!snapshot && chooseSource) {
   document.body.classList.add('landing');
   $('busy').hidden = true;
-  sourcePicker();
+  if (desktop) updateTabs().then(() => sourcePicker());
+  else sourcePicker();
 } else scan();

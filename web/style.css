@@ -2165,3 +2165,194 @@ body.landing #panel::backdrop {
 #remotePhase {
   color: #91dec9;
 }
+
+/* Desktop review tabs */
+.deskStrip:not([hidden]) {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  flex: 0 0 42px;
+  min-width: 0;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  background: #10151b;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 12px 0;
+}
+.deskTab,
+.pairActions,
+.recentRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.deskTab {
+  flex: 0 1 auto;
+  min-width: 115px;
+  max-width: 290px;
+  border-radius: 7px 7px 0 0;
+  padding: 0 4px;
+  gap: 0;
+  border-bottom: 2px solid transparent;
+}
+.deskTab:hover,
+.recentRow:hover {
+  background: #1c252e;
+}
+.deskTab.active {
+  background: #1a302f;
+  border-color: var(--accent);
+}
+.deskTab.active strong {
+  color: #96ebd4;
+}
+.deskTab button[data-resume],
+.recentRow [data-resume] > div {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+.deskTab [data-resume] {
+  padding: 6px;
+}
+.deskTab strong,
+.recentRow strong,
+.deskTab small,
+.recentRow small {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deskTab strong {
+  font-size: 12px;
+  max-width: 45%;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.deskTab small {
+  font-size: 11px;
+  color: #a9bacb;
+}
+.deskTab i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  align-self: center;
+  border-radius: 50%;
+  background: #ffbf79;
+}
+.deskTab [data-close-tab],
+.recentRow [data-forget] {
+  padding: 1px 6px;
+  font-size: 17px;
+  color: var(--dim);
+}
+.addTab {
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.recentList {
+  max-height: 155px;
+  overflow: auto;
+  margin-bottom: 16px;
+}
+.recentRow [data-resume] {
+  display: block;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+  padding: 7px 9px;
+}
+.recentRow [data-resume] > small {
+  display: block;
+  margin-top: 3px;
+}
+#recentBox .sourceTitle {
+  margin-bottom: 5px;
+}
+#sources:has(#recentBox) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  column-gap: 20px;
+}
+#panel:has(#recentBox) {
+  width: min(95vw, 960px);
+}
+#recentBox {
+  grid-area: 1/2/5/3;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+}
+#recentBox .recentList {
+  max-height: 55vh;
+}
+#sources #recentBox small.green {
+  color: var(--accent);
+}
+#access select {
+  margin-top: 7px;
+}
+#access #forgetToken {
+  margin-top: 8px;
+}
+.pairSummary {
+  margin-top: 12px;
+}
+.pairSummary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--dim);
+  margin-top: 5px;
+}
+.pairSummary b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.pairSummary code {
+  margin-left: auto;
+  color: var(--accent);
+}
+.pairActions {
+  margin-top: 15px;
+  gap: 10px;
+}
+.pairActions > * {
+  flex: 1;
+}
+.pairOptions {
+  margin-top: 22px;
+}
+.pairFields {
+  margin: 14px 0 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px minmax(0, 1fr);
+  gap: 6px;
+  align-items: end;
+}
+.pairFields input {
+  display: block;
+  margin-top: 5px;
+}
+.pairFields input:disabled {
+  opacity: 0.5;
+}
+#swapRefs {
+  font-size: 18px;
+}
+.pairOptions summary {
+  cursor: pointer;
+  color: #a6c8e7;
+  margin: 12px 0;
+}
+#openPair {
+  margin: 14px 0;
+}

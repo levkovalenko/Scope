@@ -7,6 +7,7 @@ pub struct Options {
     pub link: String,
     pub server: String,
     pub revision: String,
+    pub base: String,
     pub token: String,
     pub native: bool,
 }
@@ -17,12 +18,14 @@ pub enum Provider {
     GitLab,
 }
 
+#[derive(Clone)]
 pub struct Remote {
     pub provider: Provider,
     pub server: String,
     pub project: String,
     pub review: Option<u64>,
     pub revision: String,
+    pub base: String,
     pub native: bool,
     // This type deliberately implements neither Serialize nor Debug.
     pub token: String,
@@ -139,19 +142,17 @@ impl Remote {
         {
             return Err("Вставьте ссылку на корень репозитория, GitHub PR или GitLab MR.".into());
         }
-        let rev = opts.revision.trim();
-        if !rev.is_empty()
-            && (review.is_some()
-                || rev.len() > 255
-                || rev.split('/').any(|s| matches!(s, "" | "." | ".."))
-                || rev
-                    .chars()
-                    .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c)))
-        {
-            return Err(
-                "Ветку, тег или SHA можно указать только для репозитория. Проверьте имя версии."
-                    .into(),
-            );
+        for rev in [opts.revision.trim(), opts.base.trim()] {
+            if !rev.is_empty()
+                && (review.is_some()
+                    || rev.len() > 255
+                    || rev.split('/').any(|s| matches!(s, "" | "." | ".."))
+                    || rev
+                        .chars()
+                        .any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c)))
+            {
+                return Err("Ветку, тег или SHA можно указать только для репозитория. Проверьте имя версии.".into());
+            }
         }
         if opts.token.len() > 4096 || !opts.token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("Проверьте формат токена.".into());
@@ -161,7 +162,8 @@ impl Remote {
             server,
             project: project.to_string(),
             review,
-            revision: rev.into(),
+            revision: opts.revision.trim().into(),
+            base: opts.base.trim().into(),
             token: opts.token,
             native: opts.native,
         })

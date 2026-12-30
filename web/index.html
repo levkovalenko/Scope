@@ -43,6 +43,7 @@
       <button id="review">Замечания <b id="num">0</b></button>
       <button class="accent" id="export">Экспорт ↓</button>
     </header>
+    <nav id="deskTabs" class="deskStrip" aria-label="Открытые ревью" hidden></nav>
     <main>
       <aside id="left">
         <div class="tabs">
@@ -115,6 +116,7 @@
     </main>
     <footer><span id="status"></span><button id="cycles" hidden></button><button id="quality">Проверка графа</button><span class="space"></span><button id="diag"></button></footer>
     <dialog id="source">
+      <nav id="codeTabs" class="deskStrip" aria-label="Открытые ревью" hidden></nav>
       <div id="codehead"></div>
       <div id="codearea">
         <div class="scroll" id="code"></div>
@@ -127,6 +129,7 @@
     <div id="busy">Строю карту…</div>
     <script>
       const typePolicy = null;
+      const desktop = false;
       const chooseSource = false;
       const snapshot = __SNAPSHOT__,
         binary = '__WASM__';
@@ -140,6 +143,7 @@
       /*MAP*/
       /*WORK*/
       /*SOURCES*/
+      /*DESK*/
       /*APP*/
       /*THREADS*/
     </script>

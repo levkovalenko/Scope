@@ -44,6 +44,8 @@ jobs:
         run: |
           rustup toolchain install 1.89.0 --profile minimal
           cargo +1.89.0 build --release --locked
+      - name: Check Windows Credential Manager with an ephemeral entry
+        run: cargo +1.89.0 test --release --locked vault_roundtrip
       - name: Test the packaged CLI and four language engines on Windows
         env:
           PYTHONUTF8: '1'

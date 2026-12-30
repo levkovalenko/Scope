@@ -112,6 +112,13 @@ with tempfile.TemporaryDirectory() as work:
     chosen = run(repo,*flags,"--ref","feature/a","--fast")
     assert chosen["meta"]["key"] != quick["meta"]["key"]
     assert chosen["meta"]["branch"] == "feature/a"
+    archives[api+"/repository/commits/team%2Fbase"] = {"id":target}
+    archives[api+f"/repository/merge_base?refs%5B%5D={target}&refs%5B%5D={head}"] = {"id":base}
+    pair = run(repo,*flags,"--head","feature/a","--base","team/base","--fast")
+    assert pair["meta"]["base"] == base and pair["meta"]["target"] == target
+    assert pair["meta"]["key"] != chosen["meta"]["key"]
+    assert {f["path"]:f["diff"]["status"] for f in pair["files"]}["core.py"] == "M"
+    assert "SHA" in run(mr,*flags,"--base","main","--fast",ok=False)
     g = run("--url",mr+"/diffs?hide_whitespace=1#note_4",*flags,"--semantic")
     assert g["meta"]["remote"]["link"] == mr and g["meta"]["remote"]["target"] == target
     assert g["meta"]["base"] == base and g["meta"]["head"] == head

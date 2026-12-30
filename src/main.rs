@@ -7,7 +7,11 @@ mod project;
 mod remote;
 mod semantic;
 #[cfg(windows)]
+mod vault;
+#[cfg(windows)]
 mod window;
+#[cfg(any(windows, test))]
+mod workspace;
 use graph::Graph;
 use std::path::{Path, PathBuf};
 
@@ -26,6 +30,7 @@ fn document(data: &str) -> String {
         .replace("/*MAP*/", include_str!("../web/map.js"))
         .replace("/*WORK*/", include_str!("../web/work.js"))
         .replace("/*SOURCES*/", include_str!("../web/sources.js"))
+        .replace("/*DESK*/", include_str!("../web/desk.js"))
         .replace("/*APP*/", include_str!("../web/app.js"))
         .replace("/*THREADS*/", include_str!("../web/threads.js"))
         .replace("__WASM__", &wasm)
@@ -59,6 +64,8 @@ fn run() -> Result<(), String> {
     let mut root = None;
     let mut base = "HEAD".to_string();
     let mut committed = false;
+    let mut head = String::new();
+    let mut explicit_base = false;
     let mut review = String::new();
     let mut semantic = None;
     let mut options = remote::Options::default();
@@ -67,7 +74,11 @@ fn run() -> Result<(), String> {
     let mut json = None;
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--base" => base = args.next().ok_or("Укажите базу")?,
+            "--base" => {
+                explicit_base = true;
+                base = args.next().ok_or("Укажите базу")?;
+            }
+            "--head" => head = args.next().ok_or("Укажите проверяемую версию")?,
             "--review" => review = args.next().ok_or("Укажите URL")?,
             "--committed" => committed = true,
             "--url" => options.link = args.next().ok_or("Укажите ссылку")?,
@@ -81,7 +92,7 @@ fn run() -> Result<(), String> {
             "--json" => json = Some(PathBuf::from(args.next().ok_or("Укажите путь JSON")?)),
             "--help" | "-h" => {
                 println!(
-                    "scope-map [folder | --url HTTPS [--ref branch] [--gitlab-server HTTPS] [--token-stdin] [--temporary-native]] [--base main] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
+                    "scope-map [folder | --url HTTPS [--ref branch] [--gitlab-server HTTPS] [--token-stdin] [--temporary-native]] [--base main] [--head branch] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
                 );
                 return Ok(());
             }
@@ -100,7 +111,16 @@ fn run() -> Result<(), String> {
         }
         None
     } else {
-        if root.is_some() || !review.is_empty() || committed || base != "HEAD" {
+        if !head.is_empty() {
+            if !options.revision.is_empty() {
+                return Err("Укажите только одну из --ref и --head.".into());
+            }
+            options.revision = head.clone();
+        }
+        if explicit_base {
+            options.base = base.clone();
+        }
+        if root.is_some() || !review.is_empty() || committed {
             return Err("Укажите либо ссылку, либо локальную папку с параметрами Git.".into());
         }
         if token_stdin {
@@ -119,7 +139,7 @@ fn run() -> Result<(), String> {
     };
     #[cfg(windows)]
     if html.is_none() && json.is_none() {
-        return window::open(root, base, committed, review, semantic, remote);
+        return window::open(root, base, head, committed, review, semantic, remote);
     }
     let root = root.unwrap_or_else(|| PathBuf::from("."));
     let mut g = match remote.as_ref() {
@@ -127,6 +147,7 @@ fn run() -> Result<(), String> {
         None => graph::analyze(&project::Local {
             root: &root,
             base: &base,
+            head: &head,
             committed,
             review: &review,
         })?,
