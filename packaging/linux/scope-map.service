@@ -1,0 +1,15 @@
+[Unit]
+Description=Scope code map and review server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/scope-map --serve --quiet
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

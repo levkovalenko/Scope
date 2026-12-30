@@ -18,7 +18,7 @@ function sourcePicker(previous = {}, error = '') {
           <summary>Доступ, версия и корпоративный GitLab</summary>
           <div id="serverRow"><label for="serverUrl">Доверенный адрес GitLab</label>
           <datalist id="recentServers"></datalist><input id="serverUrl" list="recentServers" autocomplete="off" spellcheck="false" type="url" placeholder="https://gitlab.company.ru" value="${esc(privateServer ? previous.server : '')}"></div>
-          ${desktop ? '<label for="accessMode">Хранение токена</label><select id="accessMode"><option value="">Только в этой вкладке</option><option value="save">Сохранить или заменить в Windows для этого сервера</option><option value="saved">Использовать токен из Windows</option></select><button id="forgetToken" class="border" hidden>Удалить из Windows</button>' : ''}
+          ${desktop && vaultLabel ? `<label for="accessMode">Хранение токена</label><select id="accessMode"><option value="">Только в этой вкладке</option><option value="save">Сохранить или заменить в ${esc(vaultLabel)} для этого сервера</option><option value="saved">Использовать токен из ${esc(vaultLabel)}</option></select><button id="forgetToken" class="border" hidden>Удалить из ${esc(vaultLabel)}</button>` : ''}
           <label id="tokenLabel" for="readToken">Токен чтения для закрытого проекта</label>
           <input type="password" id="readToken" spellcheck="false" autocomplete="new-password" placeholder="Только на время работы с этим проектом">
           <div id="refRow"><label for="remoteRef">Ветка, тег или SHA</label>
@@ -29,8 +29,8 @@ function sourcePicker(previous = {}, error = '') {
         <p id="remoteError" role="alert" class="amber" ${error ? '' : 'hidden'}>${esc(error)}</p>
         <button id="openLink" class="accent wide">Открыть по ссылке</button>
       </div>
-      <button id="localProject" class="border wide" data-act="pick">${glyph('home')}Открыть папку на компьютере</button>
-      <small>Scope анализирует код на этом компьютере. По умолчанию исходники по ссылке остаются в памяти. Замечания сохраняются в профиле окна.</small>
+      <button id="localProject" class="border wide" data-act="pick">${glyph('home')}${browserHost ? 'Открыть папку на сервере Scope' : 'Открыть папку на компьютере'}</button>
+      <small>${browserHost ? 'Код анализируется на машине с запущенным Scope. Замечания и черновики хранятся в этом браузере.' : 'Scope анализирует код на этом компьютере. По умолчанию исходники по ссылке остаются в памяти. Замечания сохраняются в профиле окна.'}</small>
     </div>`,
   );
   if (!G) $('panel').querySelector('[data-act=close]').hidden = true;
@@ -55,8 +55,8 @@ function sourcePicker(previous = {}, error = '') {
     $('forgetToken').hidden = !saved;
     if (saved) token.value = '';
   }
-  if (desktop) {
-    $('remoteBase').value = previous.base || '';
+  if (desktop) $('remoteBase').value = previous.base || '';
+  if (accessMode) {
     accessMode.onchange = tokenMode;
     $('forgetToken').onclick = async () => {
       try {
@@ -64,7 +64,9 @@ function sourcePicker(previous = {}, error = '') {
         const host = $('serverRow').hidden ? address.origin : server.value.trim();
         if (
           !confirm(
-            'Удалить токен Scope из Windows для ' +
+            'Удалить токен Scope из ' +
+              vaultLabel +
+              ' для ' +
               host +
               '? Открытые сеансы сохранят доступ до закрытия.',
           )
@@ -73,7 +75,7 @@ function sourcePicker(previous = {}, error = '') {
         await request('/credentials/delete', { link: link.value.trim(), server: host });
         accessMode.value = '';
         tokenMode();
-        $('remoteHint').textContent = 'Токен удалён из Windows.';
+        $('remoteHint').textContent = 'Токен удалён из ' + vaultLabel + '.';
       } catch (e) {
         $('remoteError').hidden = false;
         $('remoteError').textContent = e.message;

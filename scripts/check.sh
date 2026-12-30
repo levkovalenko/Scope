@@ -21,3 +21,4 @@ python3 tests/fixture.py "$tmp/invoice-audit"
 for suite in browser canvas workbench components threads background cycle_ui readability remote_ui workspaces; do
     python3 "tests/$suite.py" "$tmp/demo.html" ${CHROMIUM:+"$CHROMIUM"}
 done
+python3 tests/localhost.py "$exe" ${CHROMIUM:+"$CHROMIUM"}

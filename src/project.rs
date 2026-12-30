@@ -412,7 +412,6 @@ fn baseline_files(mut meta: Meta, sources: Sources) -> (Meta, Vec<File>) {
     (meta, files)
 }
 
-#[cfg(any(windows, test))]
 pub fn branches(root: &Path) -> Result<Vec<String>, String> {
     Ok(query(
         root,

@@ -1,5 +1,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod api;
 mod architecture;
+mod browser;
+mod config;
 mod cycles;
 mod graph;
 mod parse;
@@ -8,9 +11,11 @@ mod remote;
 mod semantic;
 #[cfg(windows)]
 mod vault;
+#[cfg(not(windows))]
+#[path = "keyring.rs"]
+mod vault;
 #[cfg(windows)]
 mod window;
-#[cfg(any(windows, test))]
 mod workspace;
 use graph::Graph;
 use std::path::{Path, PathBuf};
@@ -31,6 +36,7 @@ fn document(data: &str) -> String {
         .replace("/*WORK*/", include_str!("../web/work.js"))
         .replace("/*SOURCES*/", include_str!("../web/sources.js"))
         .replace("/*DESK*/", include_str!("../web/desk.js"))
+        .replace("/*BROWSER*/", include_str!("../web/browser.js"))
         .replace("/*APP*/", include_str!("../web/app.js"))
         .replace("/*THREADS*/", include_str!("../web/threads.js"))
         .replace("__WASM__", &wasm)
@@ -70,10 +76,28 @@ fn run() -> Result<(), String> {
     let mut semantic = None;
     let mut options = remote::Options::default();
     let mut token_stdin = false;
+    let mut web = browser::Options::default();
     let mut html = None;
     let mut json = None;
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--config" => {
+                web.config = Some(PathBuf::from(args.next().ok_or("Укажите файл настроек")?))
+            }
+            "--init-config" => web.init = true,
+            "--check-config" => web.check = true,
+            "--serve" => web.serve = true,
+            "--open" => web.open = true,
+            "--link" => web.link = true,
+            "--quiet" => web.quiet = true,
+            "--port" => {
+                web.port = Some(
+                    args.next()
+                        .ok_or("Укажите порт")?
+                        .parse()
+                        .map_err(|_| "Порт должен быть числом от 0 до 65535")?,
+                )
+            }
             "--base" => {
                 explicit_base = true;
                 base = args.next().ok_or("Укажите базу")?;
@@ -92,7 +116,7 @@ fn run() -> Result<(), String> {
             "--json" => json = Some(PathBuf::from(args.next().ok_or("Укажите путь JSON")?)),
             "--help" | "-h" => {
                 println!(
-                    "scope-map [folder | --url HTTPS [--ref branch] [--gitlab-server HTTPS] [--token-stdin] [--temporary-native]] [--base main] [--head branch] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
+                    "scope-map [--config FILE] [--init-config | --check-config | --serve [--open] [--port 7317] [--quiet] | --open | --link] [folder | --url HTTPS [--ref branch] [--gitlab-server HTTPS] [--token-stdin] [--temporary-native]] [--base main] [--head branch] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
                 );
                 return Ok(());
             }
@@ -101,6 +125,17 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("Неизвестный параметр {a}")),
         }
     }
+    web.validate(
+        html.is_some() || json.is_some(),
+        root.is_some()
+            || !options.link.is_empty()
+            || token_stdin
+            || committed
+            || explicit_base
+            || !head.is_empty()
+            || !review.is_empty()
+            || semantic.is_some(),
+    )?;
     let remote = if options.link.is_empty() {
         if token_stdin
             || !options.server.is_empty()
@@ -137,9 +172,23 @@ fn run() -> Result<(), String> {
         }
         Some(remote::Remote::new(options)?)
     };
-    #[cfg(windows)]
-    if html.is_none() && json.is_none() {
-        return window::open(root, base, head, committed, review, semantic, remote);
+    if web.enabled() || (cfg!(windows) && html.is_none() && json.is_none()) {
+        let active = workspace::Session {
+            remote,
+            root,
+            base,
+            head,
+            committed,
+            review: review.split(['?', '#']).next().unwrap_or_default().into(),
+            ..Default::default()
+        };
+        if web.enabled() {
+            return browser::run(web, active, semantic);
+        }
+        #[cfg(windows)]
+        return window::open(active, semantic);
+        #[cfg(not(windows))]
+        unreachable!();
     }
     let root = root.unwrap_or_else(|| PathBuf::from("."));
     let mut g = match remote.as_ref() {

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Scope
+GenericName=Code map and review
+GenericName[ru]=Карта кода и ревью
+Comment=Explore a project, compare branches and review code in the browser
+Comment[ru]=Исследовать проект, сравнить ветки и провести ревью в браузере
+TryExec=/usr/bin/scope-map-browser
+Exec=/usr/bin/scope-map-browser
+Icon=scope-map
+Terminal=false
+Categories=Development;
