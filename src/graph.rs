@@ -6,7 +6,6 @@ use rayon::prelude::*;
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
     time::Instant,
 };
 
@@ -235,27 +234,20 @@ fn resolve(
     })
 }
 
-pub fn analyze(root: &Path, base: &str, committed: bool, review: &str) -> Result<Graph, String> {
+pub fn analyze(source: &dyn project::ProjectSource) -> Result<Graph, String> {
     let start = Instant::now();
-    let (meta, files) = project::collect(root, base, committed, review)?;
-    if files.is_empty() {
-        return Err("Нет поддерживаемых исходников. Проверьте путь и .gitignore".into());
+    let snapshot = source.snapshot()?;
+    if snapshot.files.is_empty() {
+        return Err("Нет поддерживаемых исходников. Проверьте проект и выбранную версию.".into());
     }
-    let mut g = link(meta, files);
-    if g.meta.git {
-        if g.files.iter().any(|f| !f.diff.status.is_empty()) || g.meta.base != g.meta.head {
-            match project::baseline(root, &g.meta.base) {
-                Ok((meta, files)) => {
-                    g.cycles = Some(crate::cycles::compare(&link(meta, files), &g))
-                }
-                Err(reason) => g
-                    .meta
-                    .warnings
-                    .push(format!("Сравнение циклов недоступно · {reason}")),
-            }
-        } else {
-            g.cycles = Some(crate::cycles::compare(&g, &g));
-        }
+    let mut g = link(snapshot.meta, snapshot.files);
+    if let Some((meta, files)) = snapshot.baseline {
+        g.cycles = Some(crate::cycles::compare(&link(meta, files), &g));
+    } else if g.meta.git
+        && g.meta.base == g.meta.head
+        && g.files.iter().all(|f| f.diff.status.is_empty())
+    {
+        g.cycles = Some(crate::cycles::compare(&g, &g));
     }
     g.meta.elapsed = start.elapsed().as_millis();
     Ok(g)

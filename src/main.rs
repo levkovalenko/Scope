@@ -4,6 +4,7 @@ mod cycles;
 mod graph;
 mod parse;
 mod project;
+mod remote;
 mod semantic;
 #[cfg(windows)]
 mod window;
@@ -24,6 +25,7 @@ fn document(data: &str) -> String {
         .replace("/*MOVE*/", include_str!("../web/move.js"))
         .replace("/*MAP*/", include_str!("../web/map.js"))
         .replace("/*WORK*/", include_str!("../web/work.js"))
+        .replace("/*SOURCES*/", include_str!("../web/sources.js"))
         .replace("/*APP*/", include_str!("../web/app.js"))
         .replace("/*THREADS*/", include_str!("../web/threads.js"))
         .replace("__WASM__", &wasm)
@@ -59,6 +61,8 @@ fn run() -> Result<(), String> {
     let mut committed = false;
     let mut review = String::new();
     let mut semantic = None;
+    let mut options = remote::Options::default();
+    let mut token_stdin = false;
     let mut html = None;
     let mut json = None;
     while let Some(a) = args.next() {
@@ -66,35 +70,75 @@ fn run() -> Result<(), String> {
             "--base" => base = args.next().ok_or("Укажите базу")?,
             "--review" => review = args.next().ok_or("Укажите URL")?,
             "--committed" => committed = true,
+            "--url" => options.link = args.next().ok_or("Укажите ссылку")?,
+            "--gitlab-server" => options.server = args.next().ok_or("Укажите адрес GitLab")?,
+            "--ref" => options.revision = args.next().ok_or("Укажите ветку, тег или SHA")?,
+            "--temporary-native" => options.native = true,
+            "--token-stdin" => token_stdin = true,
             "--semantic" => semantic = Some(true),
             "--fast" => semantic = Some(false),
             "--html" => html = Some(PathBuf::from(args.next().ok_or("Укажите путь HTML")?)),
             "--json" => json = Some(PathBuf::from(args.next().ok_or("Укажите путь JSON")?)),
             "--help" | "-h" => {
                 println!(
-                    "scope-map [folder] [--base main] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
+                    "scope-map [folder | --url HTTPS [--ref branch] [--gitlab-server HTTPS] [--token-stdin] [--temporary-native]] [--base main] [--committed] [--review URL] [--semantic | --fast] [--html map.html] [--json graph.json]"
                 );
                 return Ok(());
             }
+            _ if a.starts_with("https://") && options.link.is_empty() => options.link = a,
             _ if !a.starts_with('-') && root.is_none() => root = Some(PathBuf::from(a)),
             _ => return Err(format!("Неизвестный параметр {a}")),
         }
     }
+    let remote = if options.link.is_empty() {
+        if token_stdin
+            || !options.server.is_empty()
+            || !options.revision.is_empty()
+            || options.native
+        {
+            return Err("Для этих параметров нужна --url".into());
+        }
+        None
+    } else {
+        if root.is_some() || !review.is_empty() || committed || base != "HEAD" {
+            return Err("Укажите либо ссылку, либо локальную папку с параметрами Git.".into());
+        }
+        if token_stdin {
+            use std::io::{BufRead, Read};
+            std::io::stdin()
+                .lock()
+                .take(4098)
+                .read_line(&mut options.token)
+                .map_err(|_| "Не удалось прочитать токен.")?;
+            options.token = options.token.trim().to_owned();
+            if options.token.is_empty() {
+                return Err("Пустой токен.".into());
+            }
+        }
+        Some(remote::Remote::new(options)?)
+    };
     #[cfg(windows)]
     if html.is_none() && json.is_none() {
-        return window::open(root, base, committed, review, semantic);
+        return window::open(root, base, committed, review, semantic, remote);
     }
     let root = root.unwrap_or_else(|| PathBuf::from("."));
-    let mut g = graph::analyze(&root, &base, committed, &review)?;
+    let mut g = match remote.as_ref() {
+        Some(src) => graph::analyze(src)?,
+        None => graph::analyze(&project::Local {
+            root: &root,
+            base: &base,
+            committed,
+            review: &review,
+        })?,
+    };
     if semantic == Some(true) {
         semantic::refine(&mut g)?;
     } else if semantic.is_none()
         && g.files.iter().any(|f| {
             f.diff.status != "D"
-                && matches!(
-                    f.lang,
-                    "TypeScript" | "JavaScript" | "Python" | "Rust" | "C++"
-                )
+                && (matches!(f.lang, "TypeScript" | "JavaScript" | "Python")
+                    || (matches!(f.lang, "Rust" | "C++")
+                        && remote.as_ref().is_none_or(|src| src.native)))
         })
         && let Err(error) = semantic::refine(&mut g)
     {

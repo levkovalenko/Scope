@@ -163,7 +163,7 @@ impl Drop for Scratch {
         }
     }
 }
-fn run(payload: Vec<u8>) -> Result<Response, String> {
+fn run(payload: Vec<u8>, native: bool) -> Result<Response, String> {
     #[cfg(windows)]
     let dir = std::env::current_exe()
         .map_err(|e| e.to_string())?
@@ -179,8 +179,10 @@ fn run(payload: Vec<u8>) -> Result<Response, String> {
     let mut cmd = Command::new(node);
     // Own the temporary directory in the parent so cancellation and timeouts
     // remove source copies even if the worker has been forcibly terminated.
-    let work = Scratch::new()?;
-    cmd.env("SCOPE_SCRATCH", &work.0);
+    let work = native.then(Scratch::new).transpose()?;
+    if let Some(dir) = &work {
+        cmd.env("SCOPE_SCRATCH", &dir.0);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -292,12 +294,14 @@ pub(crate) fn check(g: &Graph) -> Result<(Response, Instant), String> {
         crates: std::collections::BTreeMap<String, crate::graph::Crate>,
         configs: std::collections::BTreeMap<&'a String, &'a String>,
     }
+    let native_allowed = g.meta.remote.as_ref().is_none_or(|o| o.native);
     let request = Request {
         root: &g.meta.root,
         crates: crate::graph::crates(&g.meta),
         files: positions
             .files
             .iter()
+            .filter(|(i, _)| native_allowed || !matches!(g.files[*i].lang, "Rust" | "C++"))
             .map(|(i, pos)| Input {
                 id: *i,
                 lang: g.files[*i].lang,
@@ -314,7 +318,17 @@ pub(crate) fn check(g: &Graph) -> Result<(Response, Instant), String> {
             .filter(|(k, _)| k.ends_with(".json"))
             .collect(),
     };
-    let response = run(serde_json::to_vec(&request).map_err(|e| e.to_string())?)?;
+    if request.files.is_empty() {
+        return Err("В этом проекте уточнение типов требует временной копии Rust или C++.".into());
+    }
+    let native = request
+        .files
+        .iter()
+        .any(|f| matches!(f.lang, "Rust" | "C++"));
+    let response = run(
+        serde_json::to_vec(&request).map_err(|e| e.to_string())?,
+        native,
+    )?;
     Ok((response, started))
 }
 pub(crate) fn apply(g: &mut Graph, response: Response, started: Instant) -> Result<(), String> {
@@ -487,7 +501,13 @@ fn cancel_native_pass_preserves_snapshot() {
         ),
     )
     .unwrap();
-    let mut g = crate::graph::analyze(&repo.0, "HEAD", false, "").unwrap();
+    let mut g = crate::graph::analyze(&crate::project::Local {
+        root: &repo.0,
+        base: "HEAD",
+        committed: false,
+        review: "",
+    })
+    .unwrap();
     let before = serde_json::to_vec(&g).unwrap();
     PROGRESS.store(0, Ordering::Relaxed);
     let cancel = std::thread::spawn(|| {

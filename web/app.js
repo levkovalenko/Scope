@@ -98,6 +98,9 @@ async function request(path, data) {
   return json;
 }
 async function scan(opts = {}) {
+  const remoteLoad = opts.remote || opts.refresh;
+  const timer = remoteLoad ? sourceProgress() : null;
+  if (opts.pick) panel.close();
   $('busy').hidden = false;
   try {
     if (!wasm) {
@@ -110,6 +113,7 @@ async function scan(opts = {}) {
       while (checking) await new Promise((resolve) => setTimeout(resolve, 50));
     }
     const g = snapshot ? snapshot.graph : await request('/scan', opts);
+    document.body.classList.remove('landing');
     pendingGraph = null;
     typeError = '';
     reviewContext = false;
@@ -121,29 +125,26 @@ async function scan(opts = {}) {
     if (changes) mode(true);
     panel.close();
     $('busy').hidden = true;
-    if (
-      !snapshot &&
-      !g.semantic &&
-      autoCheck() &&
-      g.files.some(
-        (f) =>
-          f.diff.status !== 'D' &&
-          ['Python', 'JavaScript', 'TypeScript', 'Rust', 'C++'].includes(f.lang),
-      )
-    )
+    if (!snapshot && !g.semantic && autoCheck() && g.files.some((f) => supportsTypes(f, g.meta)))
       runTypes();
   } catch (e) {
     $('busy').hidden = true;
     applyPending();
-    console.error(e);
+    if (opts.remote || opts.pick) {
+      sourcePicker(opts.remote || {}, e.message);
+      return;
+    }
     modal(
       'Не удалось открыть проект',
       '<p>' +
         esc(e.message) +
         '</p>' +
-        (!snapshot ? btn('Выбрать папку', 'pick', 'accent') : '') +
+        (!snapshot ? btn('Открыть проект', 'choose', 'accent') : '') +
         (G ? ' ' + btn('Настроить сравнение', 'settings', 'border') : ''),
     );
+  } finally {
+    clearInterval(timer);
+    if (opts.remote) opts.remote.token = '';
   }
 }
 // The Blood module accepts typed slices. Reuse an allocation for each graph query.
@@ -380,12 +381,15 @@ function load(g) {
   $('layers').textContent = Object.values(layers).some(Boolean) ? 'Слои •' : 'Слои';
   document.title = 'Scope · ' + m.title;
   $('project').textContent = m.title + (snapshot ? '' : '  ⌄');
-  $('branch').textContent = m.git
-    ? '⑂  ' +
-      (m.branch || m.head.slice(0, 7)) +
-      '   ↔   ' +
-      (m.reference === 'HEAD' && !m.committed ? 'рабочая копия' : m.reference)
-    : 'Без Git';
+  $('branch').title = m.remote ? m.remote.link + ' · ' + m.head : 'База сравнения';
+  $('branch').textContent = m.remote
+    ? '⑂  ' + m.branch + ' · ' + m.head.slice(0, 8)
+    : m.git
+      ? '⑂  ' +
+        (m.branch || m.head.slice(0, 7)) +
+        '   ↔   ' +
+        (m.reference === 'HEAD' && !m.committed ? 'рабочая копия' : m.reference)
+      : 'Без Git';
   $('status').textContent =
     fmt(F.length) +
     (rawGraph.files.length !== F.length ? ' из ' + fmt(rawGraph.files.length) : '') +
@@ -649,7 +653,7 @@ function inspect() {
     stat(centrality, 'PageRank ↗', 'rank') +
     stat(fmt(impact.length), symbol ? 'Зависимых узлов ↗' : 'Зависимых файлов ↗', 'impact') +
     stat(fmt(n.complexity), 'Сложность ↗', 'help') +
-    stat(G.meta.git ? fmt(n.churn) : '—', 'Правки файлов ↗', 'help') +
+    stat(G.meta.git && !G.meta.remote ? fmt(n.churn) : '—', 'Правки файлов ↗', 'help') +
     '</div>' +
     (symbol ? btn('Цепочки вызовов →', 'trace', 'border wide') : '') +
     '</div>' +
@@ -703,7 +707,9 @@ $('diag').onclick = () =>
       ).join(''),
   );
 function settings() {
+  if (!G) return sourcePicker();
   const m = G.meta;
+  if (m.remote) return sourceSettings(m);
   modal(
     'Сравнение Git',
     '<p>' +
@@ -730,7 +736,7 @@ function settings() {
   );
 }
 $('branch').onclick = settings;
-$('project').onclick = () => (snapshot ? settings() : scan({ pick: true }));
+$('project').onclick = () => (snapshot ? settings() : sourcePicker());
 function tokenLines(data) {
   const bytes = new TextEncoder().encode(data.source),
     decoder = new TextDecoder(),
@@ -1208,6 +1214,7 @@ function download(format) {
   const json = {
     format: 'scope-review/1',
     project: m.title,
+    ...(m.remote ? { remote: m.remote } : {}),
     generated: new Date().toISOString(),
     base: m.base,
     head: m.head,
@@ -1222,6 +1229,7 @@ function download(format) {
       .replaceAll('>', '&gt;');
   const md = [
     '# Ревью · ' + literal(m.title),
+    ...(m.remote ? ['', m.remote.link] : []),
     '',
     'База ' + m.base + ' → ' + m.head + (m.committed ? '' : ' + локальные изменения'),
     '',
@@ -1420,6 +1428,9 @@ document.addEventListener('click', (e) => {
     case 'rescan':
       scan({ base: $('base').value.trim() || 'HEAD', committed: $('committed').checked });
       break;
+    case 'choose':
+      sourcePicker();
+      break;
     case 'pick':
       scan({ pick: true });
       break;
@@ -1465,4 +1476,14 @@ window.onkeydown = (e) => {
 };
 bindWorkbench();
 bindMap();
-scan();
+panel.addEventListener('cancel', (e) => {
+  if (!G || $('remotePhase')) e.preventDefault();
+});
+panel.addEventListener('close', () => {
+  if ($('readToken')) $('readToken').value = '';
+});
+if (!snapshot && chooseSource) {
+  document.body.classList.add('landing');
+  $('busy').hidden = true;
+  sourcePicker();
+} else scan();
