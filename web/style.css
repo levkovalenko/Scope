@@ -699,7 +699,7 @@ textarea {
 /* Navigation and the visible drawing surface */
 #view {
   display: grid;
-  grid-template-rows: 49px minmax(0, 1fr);
+  grid-template-rows: 46px 39px minmax(0, 1fr);
 }
 #plane {
   position: relative;
@@ -793,30 +793,6 @@ header svg {
 }
 #mini:not([hidden]) + #help {
   right: 160px;
-}
-#legend {
-  position: absolute;
-  bottom: 27px;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  gap: 17px;
-  font-size: 11.5px;
-  color: #abbfd0;
-  pointer-events: none;
-}
-#legend span:before {
-  display: inline-block;
-  content: '';
-  margin-right: 7px;
-  vertical-align: 3px;
-  border-radius: 4px;
-  width: 15px;
-  height: 2px;
-  background: #87b6ff;
-}
-#legend span:last-child:before {
-  background: #6de3c0;
 }
 #outside {
   position: absolute;
@@ -967,7 +943,7 @@ body.full #right {
   container-type: size;
 }
 @container (max-width:750px) {
-  #legend {
+  #drawn {
     display: none;
   }
 }
@@ -1015,7 +991,7 @@ body.full #right {
     display: none;
   }
   #view {
-    grid-template-rows: 38px minmax(0, 1fr);
+    grid-template-rows: 38px 38px minmax(0, 1fr);
   }
   #crumbs button {
     max-width: 86px;
@@ -1137,7 +1113,7 @@ input[type='checkbox'] {
 }
 #orbit,
 #plane {
-  grid-area: 2/1/3/2;
+  grid-area: 3/1/4/2;
 }
 #orbit {
   min-height: 0;
@@ -1816,4 +1792,278 @@ input[type='checkbox'] {
   margin-left: 12px;
   font-size: 11px;
   user-select: none;
+}
+
+/* Edge filters and layout */
+#ribbon,
+#density,
+#legend,
+#legend button,
+.pairFoot,
+#pairTools {
+  display: flex;
+  align-items: center;
+}
+#ribbon {
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid #25313e;
+  background: #111922;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#density {
+  gap: 2px;
+  padding: 2px;
+  background: #0b121a;
+  border-radius: 7px;
+  flex: none;
+}
+#ribbon button,
+#drawn,
+#quality {
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 3px 7px;
+  color: #abbacb;
+}
+#ribbon button[aria-pressed='true'] {
+  color: #eaf1f8;
+  background: #2c3c4e;
+}
+#legend {
+  gap: 4px;
+  flex: 1;
+}
+#legend button {
+  gap: 7px;
+}
+#legend:has([aria-pressed='true']) button[aria-pressed='false'] {
+  opacity: 0.55;
+}
+#drawn {
+  position: absolute;
+  bottom: 21px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #101923da;
+  border: 1px solid #2c3949;
+  font-variant-numeric: tabular-nums;
+}
+#quality {
+  border: 1px solid #384756;
+  color: #a6d7f4;
+  padding: 2px 8px;
+}
+#quality:hover,
+#drawn:hover {
+  color: white;
+  background: #2b3849;
+}
+#tooltip {
+  white-space: pre-line;
+  line-height: 1.55;
+  max-width: min(420px, 95%);
+  overflow-wrap: anywhere;
+  z-index: 6;
+}
+#panel:has(#qualityBox),
+#panel:has(#pairRows) {
+  width: 810px;
+}
+#panel:has(#pairRows) {
+  width: 900px;
+}
+#qualityBox h3 {
+  margin-top: 19px;
+}
+#qualityBox .typeCards {
+  margin: 8px 0;
+}
+#qualityBox .row {
+  flex-wrap: wrap;
+}
+.signal,
+.qaEntry {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 8px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.signal strong,
+.qaEntry small {
+  white-space: nowrap;
+  color: #96dec9;
+}
+.signal small,
+.comparePick small,
+.pairEnd small {
+  display: block;
+  color: var(--dim);
+  line-height: 1.5;
+  margin-top: 3px;
+}
+.signal small {
+  white-space: normal;
+}
+.signal:disabled {
+  opacity: 0.6;
+}
+.qaEntry span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.relationChip {
+  display: inline-flex;
+  color: var(--ink);
+  font-size: 11.5px;
+  border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  padding: 1px 6px;
+  border-radius: 6px;
+  margin-right: 5px;
+}
+.comparePick {
+  gap: 10px;
+}
+.comparePick .trim {
+  flex: 1;
+}
+.comparePick small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.comparePick b {
+  color: var(--accent);
+  white-space: nowrap;
+}
+#pairHeader,
+.pairRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 153px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+#pairHeader {
+  margin: 18px 0 12px;
+  grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr);
+}
+.compareCol {
+  border: 1px solid #395f60;
+  background: #162b30;
+  border-radius: 10px;
+  padding: 13px 15px;
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.compareCol:last-child {
+  border-color: #3c5071;
+  background: #192739;
+}
+.compareCol small {
+  color: #92e7d2;
+}
+.compareCol:last-child small {
+  color: #aac9fc;
+}
+.compareCol strong {
+  font-size: 17px;
+}
+.compareCol span {
+  font: 12px/1.5 var(--mono);
+  color: #afbdce;
+}
+#pairSwap {
+  font-size: 19px;
+}
+#pairTools {
+  gap: 9px;
+  margin: 15px 0;
+}
+#panel #pairTools select {
+  width: auto;
+  min-width: 0;
+}
+#panel #pairQuery {
+  flex: 1;
+  min-width: 95px;
+}
+#pairRows {
+  max-height: 44vh;
+  overflow: auto;
+}
+.pairRow {
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px 5px;
+}
+.pairEnd {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pairEnd b {
+  font: 13px/1.5 var(--mono);
+}
+.pairEnd:last-child {
+  text-align: right;
+}
+.pairLink {
+  justify-self: center;
+  font-size: 12px;
+  color: var(--ink);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.pairFoot {
+  justify-content: center;
+  gap: 12px;
+  color: #b5c6da;
+  font-size: 12px;
+  margin: 6px 0;
+}
+@media (max-width: 1180px) {
+  #ribbon {
+    gap: 6px;
+    padding: 0 5px;
+  }
+  #ribbon button {
+    padding: 3px 5px;
+    font-size: 11.5px;
+  }
+  #legend svg {
+    width: 14px;
+  }
+  #legend button {
+    gap: 4px;
+  }
+  footer {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+}
+.edgeSource {
+  margin: 8px 0;
+  color: var(--dim);
+}
+.edgeSource summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.edgeSource code {
+  display: block;
+  color: #daeee7;
+  background: #0c151f;
+  padding: 8px;
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

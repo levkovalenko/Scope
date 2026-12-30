@@ -48,12 +48,18 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: python scripts/package_windows.py
+      - name: Install, upgrade, run and uninstall the Windows setup
+        env:
+          PYTHONUTF8: '1'
+        run: python scripts/installer.py --verify
       - name: Save tested archive
         if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Scope v')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scope-win-x64
-          path: out/Scope-*-win-x64.zip
+          path: |
+            out/Scope-*-win-x64.zip
+            out/Scope-*-Setup.exe
           retention-days: 7
           if-no-files-found: error
           compression-level: 0
@@ -92,6 +98,7 @@ jobs:
           done
           cd out
           unzip -tq "Scope-$version-win-x64.zip"
+          test -s "Scope-$version-Setup.exe"
           sha256sum "Scope-$version-"* > SHA256SUMS
           cat SHA256SUMS
           echo "VERSION=$version" >> "$GITHUB_ENV"

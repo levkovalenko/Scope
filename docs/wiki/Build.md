@@ -79,3 +79,9 @@ bash scripts/check.sh
 После `cargo build --locked --release` выполните `python scripts/package_windows.py` из корня проекта. Требуются Python 3.11+, Git, доступ к реестру npm или локальный архив `--node-tgz node-win-x64-22.22.0.tgz`. Для rust-analyzer и clangd нужен доступ к GitHub Releases или каталог `--native-cache` с архивами `ra.zip` и `clangd.zip` из списка `NATIVE` в скрипте. Скрипт проверяет контрольные суммы, собирает ZIP в `out/`, распаковывает его на Windows и проверяет семантический анализ на примере из архива. Для кросс-сборки задайте `--build target/x86_64-pc-windows-gnu/release`. При запуске за пределами Windows проверяются структура архива и формат бинарных файлов.
 
 [Повторная сборка анализаторов](../../engines/README.md) · [Изменения и выпуск версий](../../CONTRIBUTING.md)
+
+### Установщик Windows x64
+
+После сборки ZIP запустите `python scripts/installer.py` на Windows с Inno Setup 6 и PowerShell. Скрипт проверяет подпись загрузчика Microsoft WebView2 и собирает `out/Scope-<версия>-Setup.exe`. Установка выполняется для текущего пользователя. При отсутствии WebView2 потребуется интернет. Git устанавливается отдельно.
+
+В CI на чистой учётной записи Windows команда `python scripts/installer.py --verify` выполняет настоящую установку, повторную установку, проверку CLI с четырьмя анализаторами и удаление. Тест проверяет сохранность постороннего файла. Интерфейс проверяется отдельно в Chromium.

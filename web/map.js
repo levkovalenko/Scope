@@ -20,7 +20,8 @@ const icons = {
   shrink: 'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5',
   home: 'M3 5h6l2 2h10v12H3Z',
   chevron: 'M9 6l6 6-6 6',
-  branch: 'M6 3v12m12-6c0 6-6 6-12 6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M18 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6',
+  branch:
+    'M6 3v12m12-6c0 6-6 6-12 6M6 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6M18 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6',
   note: 'M4 4h16v12H9l-5 4ZM8 9h8m-8 3h5',
   download: 'M12 3v12l-5-5m5 5 5-5M4 16v4h16v-4',
 };
@@ -42,6 +43,9 @@ function startMap(start) {
     glyph('branch') + '<span>' + esc($('branch').textContent.replace('⑂', '').trim()) + '</span>';
   mapState.anchor = null;
   indexEdges();
+  mapState.kinds = new Set(E.map(edgeFamily));
+  refreshLegend();
+  readMoves();
   resize(true);
   select(start);
 }
@@ -62,17 +66,26 @@ function grid(count, w, h, top = false) {
 }
 // Keep the natural directory order in the tree. Reorder only the canvas,
 // preferring short adjacent links and flow down/right in the overview.
-function arrange(slots) {
-  const ids = roots.slice(),
+function arrange(slots, parent = null) {
+  const ids = (parent == null ? roots : N[parent].kids).slice(),
     pairs = new Map();
-  for (const e of E) {
-    const a = N[e.a].top,
-      b = N[e.b].top;
+  // Pairwise swap search is too expensive for flat, very wide directories.
+  if (ids.length > 32) return ids;
+  function child(i) {
+    while (i != null && N[i].parent !== parent) i = N[i].parent;
+    return i;
+  }
+  for (const index of mapState.buckets.get(parent) || []) {
+    const e = E[index],
+      a = child(e.a),
+      b = child(e.b);
+    if (a == null || b == null) continue;
     if (a === b) continue;
     const k = a + '/' + b;
     if (!pairs.has(k)) pairs.set(k, { a, b, w: 0 });
     pairs.get(k).w++;
   }
+  if (!pairs.size) return ids;
   function cost() {
     const nodes = new Map(ids.map((id, i) => [id, slots[i]]));
     let total = 0;
@@ -143,20 +156,24 @@ function layout() {
       place(sorted[2], a + left + gap, b + half + gap, right, half);
     } else {
       const { cols, rows } = grid(ids.length, iw, ih);
-      const gy = Math.min(gap, (ih / rows) * 0.24),
+      // Keep related siblings near each other at every expanded level.
+      const cells = [];
+      const gy = Math.min(gap, (ih / rows) * 0.29),
         gh = (ih - (rows - 1) * gy) / rows;
       for (let j = 0, p = 0; j < rows; j++) {
         const count = Math.ceil((ids.length - p) / (rows - j)),
-          gx = Math.min(gap, (iw / count) * 0.19),
+          gx = Math.min(gap, (iw / count) * 0.23),
           gw = (iw - (count - 1) * gx) / count;
-        for (let i = 0; i < count; i++) place(ids[p++], a + i * (gw + gx), b + j * (gh + gy), gw, gh);
+        for (let i = 0; i < count; i++, p++)
+          cells.push({ col: i, row: j, x: a + i * (gw + gx), y: b + j * (gh + gy), w: gw, h: gh });
       }
+      const order = ids.length >= 4 && mapState.buckets.has(id) ? arrange(cells, id) : ids;
+      cells.forEach((v, i) => place(order[i], v.x, v.y, v.w, v.h));
     }
-    const minW = Math.min(...ids.map((i) => N[i].box.w)),
-      minH = Math.min(...ids.map((i) => N[i].box.h));
-    n.threshold = Math.max(140 / minW, 60 / minH, 314 / w, 135 / h);
+    updateThreshold(n);
   }
   slots.forEach(({ col, row }, i) => place(order[i], col * dx, row * dy, cw, ch));
+  applyMoves();
   mapState.projection = mapState.routes = null;
 }
 function overview() {
@@ -257,7 +274,8 @@ function toggleFull() {
   resize();
 }
 function animate(dest, ms = 305) {
-  const same = Math.abs(dest.k - view.k) < 0.00001 && Math.hypot(dest.x - view.x, dest.y - view.y) < 1;
+  const same =
+    Math.abs(dest.k - view.k) < 0.00001 && Math.hypot(dest.x - view.x, dest.y - view.y) < 1;
   $('tooltip').hidden = true;
   if (same || reduced.matches) {
     view = dest;
@@ -574,7 +592,7 @@ function project(boxes, expanded, state) {
   for (const level of [null, ...expanded])
     for (const i of mapState.buckets.get(level) || []) {
       const e = E[i];
-      if (type && e.kind !== type) continue;
+      if (type && edgeFamily(e) !== type) continue;
       const a = rep(e.a),
         b = rep(e.b);
       if (a < 0 || b < 0 || a === b || within(a, b) || within(b, a)) continue;
@@ -629,15 +647,16 @@ function visibleGraph() {
   const key = expanded.join(',');
   // Do not reroute each transient level on a long camera flight.
   if (mapState.animation?.flight && E.length > 1000) {
-    $('outside').hidden = true;
+    $('outside').hidden = $('drawn').hidden = true;
     return { match, near: false, neighbors: new Set(), planned: [], base: view };
   }
   const p = project(boxes, expanded, key);
   const near = $('near').checked;
-  const state = p.key + '|' + chosen + '|' + near + '|' + rects.map((b) => b.id).join(',');
+  const state =
+    density + '|' + p.key + '|' + chosen + '|' + near + '|' + rects.map((b) => b.id).join(',');
   const old = mapState.routes;
   if (old && old.state === state && view.k / old.base.k > 0.88 && view.k / old.base.k < 1.19) {
-    $('outside').hidden = !mapState.external.length;
+    showStats(old);
     return old;
   }
   const visible = new Set(rects.map((b) => b.id)),
@@ -654,36 +673,32 @@ function visibleGraph() {
       neighbors.add(e.b);
     }
     if (!visible.has(e.a) || !visible.has(e.b)) {
-      if (related && (visible.has(e.a) || visible.has(e.b))) for (const i of e.ids) external.push(i);
+      if (related && (visible.has(e.a) || visible.has(e.b)))
+        for (const i of e.ids) external.push(i);
       continue;
     }
     if (near && !related) continue;
     const item = {
       ...e,
-      color: out && !inc ? '#6de3c0' : inc && !out ? '#87b6ff' : related ? '#94ddcf' : '#647d97',
       related,
     };
     (related ? local : other).push(item);
   }
-  const show = local.concat(other),
-    cap = 72;
-  const planned = routeGraph(rects, show.slice(0, cap));
-  if (planned.length < show.length) {
-    const drawn = new Set(planned.map((e) => e.a + '/' + e.b));
-    for (const e of show) if (!drawn.has(e.a + '/' + e.b)) for (const i of e.ids) external.push(i);
-  }
+  const show = local.concat(other);
+  const { draw, count } = selectRoutes(show, boxes, match);
+  const planned = routeGraph(rects, draw);
+  const drawn = new Set(planned.flatMap((e) => e.ids));
+  for (const e of show) for (const i of e.ids) if (!drawn.has(i)) external.push(i);
   mapState.external = external;
-  $('outside').hidden = !external.length;
-  if (external.length)
-    $('outside').textContent =
-      'Ещё ' + countLabel(external.length, ['связь', 'связи', 'связей']) + '  ↗';
+  const stats = { count, planned, ...routeStats(planned) };
+  showStats(stats);
   return (mapState.routes = {
     state,
     base: { ...view },
     match,
     neighbors,
     near,
-    planned,
+    ...stats,
     localSize: local.length,
   });
 }
@@ -698,7 +713,9 @@ function drawRoutes(scene) {
     b: r.y + (r.open ? r.header : r.h),
   }));
   const labels = [];
-  const points = scene.planned.map((s) => s.points.map(([x, y]) => [x * scale + vx, y * scale + vy]));
+  const points = scene.planned.map((s) =>
+    s.points.map(([x, y]) => [x * scale + vx, y * scale + vy]),
+  );
   lines = [];
   for (let i = 0; i < points.length; i++) {
     const ps = points[i],
@@ -718,46 +735,67 @@ function drawRoutes(scene) {
       my: tag?.my ?? (ps[j - 1][1] + ps[j][1]) / 2,
     });
   }
-  // Paint passive paths first, with a small knockout behind active paths at crossings.
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const e = lines[i],
-      active = e.related || hover === e.a || hover === e.b || mapState.hoverIds === e.ids;
-    const hue = mapState.hoverIds === e.ids ? '#fafcff' : e.color;
-    const ps = e.ps,
-      a = ps.at(-2),
-      b = ps.at(-1),
-      start = ps[0];
-    ctx.globalAlpha = active ? 1 : 0.74;
-    ctx.lineWidth = active ? 5.5 : 4;
-    ctx.strokeStyle = '#0f161e';
-    ctx.stroke(e.path);
-    ctx.strokeStyle = hue;
-    ctx.lineWidth = active ? 2 : 1.55;
-    ctx.stroke(e.path);
-    ctx.fillStyle = hue;
-    ctx.beginPath();
-    ctx.arc(start[0], start[1], active ? 3.3 : 2.5, 0, Math.PI * 2);
-    ctx.fill();
+  function arrow(p, q) {
     ctx.save();
-    ctx.translate(...b);
-    ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+    ctx.translate(...q);
+    ctx.rotate(Math.atan2(q[1] - p[1], q[0] - p[0]));
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(-9, -4.7);
-    ctx.lineTo(-9, 4.7);
+    ctx.lineTo(-9, -4.6);
+    ctx.lineTo(-9, 4.6);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
-  ctx.globalAlpha = 1;
-  for (const e of lines)
-    if (e.tag) {
-      const w = 16 + 7 * String(e.ids.length).length;
-      round(e.mx - w / 2, e.my - 10.5, w, 21, 7, '#182431', e.related ? e.color + 'bf' : '#4a6078', 1);
-      ctx.textAlign = 'center';
-      text(e.ids.length, e.mx, e.my + 4, 12, e.related ? e.color : '#b5c7d9', w - 5, 600, true);
-      ctx.textAlign = 'left';
+  const hilite = (e) => hover === e.a || hover === e.b || mapState.hoverIds === e.ids;
+  const any = lines.some(hilite);
+  const show = lines
+    .slice()
+    .reverse()
+    .sort((a, b) => Number(hilite(a)) - Number(hilite(b)));
+  for (const e of show) {
+    const active = hilite(e),
+      hue = e.style.color;
+    const ps = e.ps;
+    ctx.globalAlpha = any && !active ? 0.19 : active || e.related ? 1 : 0.8;
+    ctx.lineWidth = active ? 7 : 5;
+    ctx.strokeStyle = '#0f161e';
+    ctx.stroke(e.path);
+    ctx.strokeStyle = hue;
+    ctx.lineWidth = active ? 2.9 : e.related ? 2.1 : 1.75;
+    ctx.setLineDash(e.style.dash);
+    ctx.stroke(e.path);
+    ctx.setLineDash([]);
+    ctx.fillStyle = hue;
+    if (e.reverse.length) arrow(ps[1], ps[0]);
+    else {
+      ctx.beginPath();
+      ctx.arc(ps[0][0], ps[0][1], active ? 3.7 : 2.8, 0, Math.PI * 2);
+      ctx.fill();
     }
+    arrow(ps.at(-2), ps.at(-1));
+  }
+  for (const e of show)
+    if (e.tag) {
+      const w = 16 + 7 * String(e.ids.length).length,
+        hue = e.style.color;
+      ctx.globalAlpha = any && !hilite(e) ? 0.32 : 1;
+      round(e.mx - w / 2, e.my - 10.5, w, 21, 7, '#162331', hue + 'ad', 1);
+      ctx.textAlign = 'center';
+      text(e.ids.length, e.mx, e.my + 4, 12, hue, w - 5, 600, true);
+      ctx.textAlign = 'left';
+      if (e.kinds.length > 1) {
+        let x = e.mx - 3 * (e.kinds.length - 1);
+        for (const [k] of e.kinds) {
+          ctx.fillStyle = edgeStyles[k].color;
+          ctx.beginPath();
+          ctx.arc(x, e.my + 10, 2.25, 0, Math.PI * 2);
+          ctx.fill();
+          x += 6;
+        }
+      }
+    }
+  ctx.globalAlpha = 1;
 }
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -811,6 +849,7 @@ function draw() {
   }
   ctx.globalAlpha = 1;
   drawRoutes(scene);
+  drawMoving();
   const pct = 100 * z;
   $('scale').textContent =
     pct >= 10000 ? (z >= 1000 ? fmt(Math.round(z)) : z.toFixed(1)) + '×' : Math.round(pct) + '%';
@@ -859,6 +898,8 @@ function hit(x, y) {
   }
 }
 function bindMap() {
+  bindRelations();
+  bindMoves();
   $('prev').innerHTML = glyph('prev');
   $('prev').onclick = backView;
   $('expand').innerHTML = glyph('full');
@@ -876,6 +917,7 @@ function bindMap() {
   };
   $('outside').onclick = () => connections(mapState.external);
   $('type').onchange = $('near').onchange = () => {
+    refreshLegend();
     render();
     if (orbit) neighborhood();
   };
@@ -904,21 +946,38 @@ function bindMap() {
     const [a, b] = [...pointers.values()];
     drag = a ? { x: a.x, y: a.y, v: { ...view }, moved: true } : null;
     if (b)
-      drag.pinch = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+      drag.pinch = {
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+        d: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      };
   }
   canvas.onwheel = (e) => {
     e.preventDefault();
     if (!G || drag) return;
     const pixels = e.deltaY * (e.deltaMode === 1 ? 17 : e.deltaMode === 2 ? H : 1);
-    zoom(Math.exp(-clamp(pixels, -300, 300) * (e.ctrlKey ? 0.009 : 0.0023)), e.offsetX, e.offsetY, true);
+    zoom(
+      Math.exp(-clamp(pixels, -300, 300) * (e.ctrlKey ? 0.009 : 0.0023)),
+      e.offsetX,
+      e.offsetY,
+      true,
+    );
   };
   canvas.onpointerdown = (e) => {
     if (!G || e.button > 1) return;
     canvas.setPointerCapture(e.pointerId);
     mapState.animation = null;
     pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
-    if (pointers.size === 1) drag = { x: e.offsetX, y: e.offsetY, v: { ...view } };
-    else {
+    if (pointers.size === 1) {
+      const t = hit(e.offsetX, e.offsetY);
+      const movable =
+        e.button === 0 &&
+        !e.shiftKey &&
+        e.pointerType !== 'touch' &&
+        t?.id != null &&
+        (!t.open || e.offsetY < t.y + t.header);
+      drag = { x: e.offsetX, y: e.offsetY, v: { ...view }, block: movable ? t.id : null };
+    } else {
       remember();
       resetPointer();
     }
@@ -934,7 +993,11 @@ function bindMap() {
       if (drag.pinch) {
         const [a, b] = [...pointers.values()],
           p = drag.pinch;
-        const k = clamp((drag.v.k * Math.hypot(a.x - b.x, a.y - b.y)) / p.d, mapState.fit * 0.28, 1e9);
+        const k = clamp(
+          (drag.v.k * Math.hypot(a.x - b.x, a.y - b.y)) / p.d,
+          mapState.fit * 0.28,
+          1e9,
+        );
         view = {
           x: (a.x + b.x) / 2 + ((drag.v.x - p.x) * k) / drag.v.k,
           y: (a.y + b.y) / 2 + ((drag.v.y - p.y) * k) / drag.v.k,
@@ -948,11 +1011,16 @@ function bindMap() {
       const dx = e.offsetX - drag.x,
         dy = e.offsetY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) > 4) {
-        remember();
+        if (drag.block == null) remember();
         drag.moved = true;
       }
       if (drag.moved) {
         canvas.style.cursor = 'grabbing';
+        if (drag.block != null) {
+          drag.move = movePreview(drag.block, dx / view.k, dy / view.k);
+          render();
+          return;
+        }
         mapState.auto = false;
         mapState.anchor = null;
         view.x = drag.v.x + dx;
@@ -975,12 +1043,10 @@ function bindMap() {
       if (drag || mapState.animation || source.open || panel.open) return;
       const tip = $('tooltip');
       tip.textContent = t.ids
-        ? N[t.a].name +
-          ' → ' +
-          N[t.b].name +
-          ' · ' +
-          countLabel(t.ids.length, ['связь', 'связи', 'связей'])
-        : N[t.id].path + (N[t.id].file != null ? ' · L' + N[t.id].start : '');
+        ? describeRoute(t)
+        : N[t.id].path +
+          (N[t.id].file != null ? ' · L' + N[t.id].start : '') +
+          '\nТяните для перемещения · Shift + клик для сравнения';
       tip.hidden = false;
       tip.style.left = clamp(x + 14, 6, Math.max(6, W - tip.offsetWidth - 5)) + 'px';
       tip.style.top = clamp(y + 14, 5, H - tip.offsetHeight - 6) + $('plane').offsetTop + 'px';
@@ -995,18 +1061,27 @@ function bindMap() {
   canvas.onpointercancel = (e) => {
     pointers.delete(e.pointerId);
     resetPointer();
+    render();
   };
   canvas.onpointerup = (e) => {
     if (!pointers.has(e.pointerId)) return;
     const moved = drag?.moved;
+    if (drag?.move) commitMove(drag.move);
     pointers.delete(e.pointerId);
     resetPointer();
     canvas.style.cursor = 'grab';
-    if (moved) return;
+    if (moved) {
+      render();
+      return;
+    }
     const t = hit(e.offsetX, e.offsetY);
     if (!t) return;
     if (t.ids) {
       connections(t.ids);
+      return;
+    }
+    if (e.shiftKey && chosen !== t.id) {
+      compareNodes(chosen, t.id);
       return;
     }
     if (!t.open && N[t.id].kids.length && e.offsetX > t.x + t.w - 45 && e.offsetY < t.y + 50) {

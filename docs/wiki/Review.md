@@ -30,7 +30,7 @@
 
 ## Проверить новые циклы
 
-В проекте с историей Git нажмите **«Циклы»** внизу карты. В [учебном ревью](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.6.0-Demo.html) сравниваются `feature/pricing` и `main`.
+В проекте с историей Git нажмите **«Циклы»** внизу карты. В [учебном ревью](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.6.1-Demo.html) сравниваются `feature/pricing` и `main`.
 
 1. Откройте «Циклы · +1». В `audit/policy.py` на строке 4 добавили импорт `review_invoice`.
 2. Нажмите второй шаг. Откроется неизменённая строка 2 в `audit/service.py`. Импорт в обратном направлении существовал до правки.

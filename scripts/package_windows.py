@@ -97,8 +97,10 @@ def check(zip_path, folder):
             print("Cross-build, skipping Windows runtime check")
             return
         z.extractall(folder)
-    install = folder / "Scope"
-    graph = folder / "smoke.json"
+    smoke_test(folder / "Scope", folder / "smoke.json")
+
+
+def smoke_test(install, graph):
     env = {**os.environ, "SCOPE_ENGINE_DEBUG": "1"}
     for key in ("SCOPE_RUST_ANALYZER", "SCOPE_CLANGD"):
         env.pop(key, None)
@@ -140,14 +142,17 @@ def main():
             z.writestr("Scope/engines/node.exe", node)
             pack_native(z, args.native_cache)
             for name in ("README.md", "REQUIREMENTS.md", "docs/assets/components.png",
-                         "docs/assets/types.png", "docs/assets/Django-LICENSE.txt"):
+                         "docs/assets/types.png", "docs/assets/Django-LICENSE.txt",
+                         "docs/assets/review.png", "docs/assets/routes-before.png",
+                         "docs/assets/routes-after.png", "docs/assets/quality.png",
+                         "docs/assets/compare.png"):
                 z.write(ROOT / name, "Scope/" + name)
             for directory in ("notices", "engines", "docs/wiki"):
                 pack_folder(z, ROOT / directory, directory)
             pack_folder(z, sample, "sample")
             z.writestr("Scope/START-HERE.txt", (
                 f"Scope {VERSION} · Windows x64\r\n\r\n"
-                "Распакуйте архив целиком. Запустите scope-map.exe. Нужен WebView2 Runtime.\r\n"
+                "В меню «Пуск» выберите Scope. Для ZIP распакуйте весь архив и запустите scope-map.exe. Нужен WebView2 Runtime.\r\n"
                 "Выберите папку sample и найдите Tariff.evaluate. Проверка типов запускается автоматически.\r\n"
                 "Для обсуждения протяните + у номеров строк. Учебный проект поставляется без Git. Для сравнения веток нужен Git в PATH.\r\n"
                 "Подробные инструкции приведены в docs/wiki/Home.md. Сборка не подписана.\r\n"

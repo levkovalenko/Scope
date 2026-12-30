@@ -61,7 +61,12 @@ function routeGraph(boxes, edges) {
   // Strict obstruction test, including thin headers lying between grid points.
   function blocked(x, y, u, v) {
     for (const q of pads)
-      if (Math.max(x, u) > q.l && Math.min(x, u) < q.r && Math.max(y, v) > q.t && Math.min(y, v) < q.b)
+      if (
+        Math.max(x, u) > q.l &&
+        Math.min(x, u) < q.r &&
+        Math.max(y, v) > q.t &&
+        Math.min(y, v) < q.b
+      )
         return true;
     return false;
   }
@@ -125,7 +130,7 @@ function routeGraph(boxes, edges) {
       }
       return a;
     }
-    const fee = (p) => p.cost + (ends.has(p.at) ? 155 : 0);
+    const fee = (p) => p.cost + (ends.has(p.at) ? 470 : 0);
     for (const p of finish) if (valid[p.at]) goals.set(p.at, p);
     dist.fill(Infinity);
     for (const p of starts)
@@ -151,7 +156,7 @@ function routeGraph(boxes, edges) {
       }
       for (const [to, axis, len] of links[at]) {
         const v = to * 2 + axis;
-        const occupancy = used[v] && used[at * 2 + axis] ? 170 + 3 * len : used[v ^ 1] ? 51 : 0;
+        const occupancy = used[v] && used[at * 2 + axis] ? 550 + 5 * len : used[v ^ 1] ? 135 : 0;
         relax(v, cost + len + (dir === axis ? 0 : 32) + occupancy, k);
       }
     }
@@ -195,7 +200,11 @@ function smoothPath(points) {
     const [x, y] = points[i],
       a = points[i - 1],
       b = points[i + 1];
-    const d = Math.min(13, Math.hypot(x - a[0], y - a[1]) * 0.45, Math.hypot(x - b[0], y - b[1]) * 0.45);
+    const d = Math.min(
+      13,
+      Math.hypot(x - a[0], y - a[1]) * 0.45,
+      Math.hypot(x - b[0], y - b[1]) * 0.45,
+    );
     path.lineTo(x + Math.sign(a[0] - x) * d, y + Math.sign(a[1] - y) * d);
     path.quadraticCurveTo(x, y, x + Math.sign(b[0] - x) * d, y + Math.sign(b[1] - y) * d);
   }

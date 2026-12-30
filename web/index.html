@@ -66,10 +66,12 @@
           <div class="space"></div>
           <div id="filters">
             <select id="type" aria-label="Тип связей">
-              <option value="">Все связи</option>
+              <option value="">Все типы</option>
               <option value="call">Вызовы</option>
               <option value="import">Импорты</option>
-              <option value="type">Типы и наследование</option>
+              <option value="type">Типы</option>
+              <option value="inherit">Наследование</option>
+              <option value="bridge">Интеграции</option>
             </select>
             <label id="neighbors" title="Только связи выбранного блока"
               ><input id="near" type="checkbox" />Соседние</label
@@ -77,9 +79,18 @@
           </div>
           <button id="expand" title="Развернуть карту (G)" aria-label="Развернуть карту"></button>
         </div>
+        <div id="ribbon">
+          <div id="density" role="group" aria-label="Сколько связей показать">
+            <button data-density="auto" title="На плотной карте оставить основные связи" aria-pressed="true">Обзор</button>
+            <button data-density="all" title="Показать все направления с учётом фильтров" aria-pressed="false">Все</button>
+            <button data-density="off" title="Скрыть линии" aria-pressed="false">Скрыть</button>
+          </div>
+          <button id="resetLayout" hidden title="Вернуть автоматическую раскладку">↺ Сбросить</button>
+          <div id="legend"></div>
+        </div>
         <div id="plane">
           <canvas id="map" aria-label="Интерактивная карта зависимостей"></canvas>
-          <div id="legend"><span>Входящие</span><span>Исходящие</span></div>
+          <button id="drawn" hidden title="Показатели раскладки и качества связей"></button>
           <button id="outside" hidden></button>
           <div id="zoom" class="float">
             <button id="minus" title="Отдалить">−</button>
@@ -102,7 +113,7 @@
       </section>
       <aside id="right" class="scroll"></aside>
     </main>
-    <footer><span id="status"></span><button id="cycles" hidden></button><span class="space"></span><button id="diag"></button></footer>
+    <footer><span id="status"></span><button id="cycles" hidden></button><button id="quality">Проверка графа</button><span class="space"></span><button id="diag"></button></footer>
     <dialog id="source">
       <div id="codehead"></div>
       <div id="codearea">
@@ -121,6 +132,10 @@
     </script>
     <script>
       /*ROUTES*/
+      /*RELATIONS*/
+      /*COMPARE*/
+      /*QUALITY*/
+      /*MOVE*/
       /*MAP*/
       /*WORK*/
       /*APP*/

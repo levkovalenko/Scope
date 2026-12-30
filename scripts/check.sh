@@ -16,6 +16,6 @@ python3 tests/native.py "$exe"
 python3 tests/cycles.py "$exe"
 python3 tests/fixture.py "$tmp/invoice-audit"
 "$exe" "$tmp/invoice-audit" --semantic --base main --html "$tmp/demo.html"
-for suite in browser canvas workbench components threads background cycle_ui; do
+for suite in browser canvas workbench components threads background cycle_ui readability; do
     python3 "tests/$suite.py" "$tmp/demo.html" ${CHROMIUM:+"$CHROMIUM"}
 done
