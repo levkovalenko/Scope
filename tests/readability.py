@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 url = Path(sys.argv[1]).absolute().as_uri()
 options = {"executable_path": str(Path(sys.argv[2]).resolve())} if len(sys.argv) > 2 else {}
@@ -70,7 +70,8 @@ with sync_playwright() as pw:
         assert ("→" if direction == "ab" else "←") in p.inner_text("#pairRows")
     p.click("#pairRows button")
     p.locator(".edgeSource summary").first.click()
-    assert "import" in p.locator(".edgeSource code").first.inner_text()
+    # <details> dispatches toggle in a later task. Wait for the actual source line.
+    expect(p.locator(".edgeSource code").first).to_contain_text("import")
     p.click("#toPair")
     assert p.input_value("#pairDir") == "ba" and p.input_value("#pairType") == "import"
     p.click("#pairRows button")
