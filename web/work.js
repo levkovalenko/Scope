@@ -454,6 +454,9 @@ function cycleDialog(c) {
 }
 function typeDialog() {
   const r = G.semantic;
+  const policy = nativeInMemory(G.meta)
+    ? '<p class="amber">Для этого снимка Rust и C++ разобраны статически. Чтобы уточнить типы, откройте ссылку повторно с разрешением на временные файлы.</p>'
+    : '';
   if (checking) {
     modal(
       'Анализ типов в фоне',
@@ -468,17 +471,13 @@ function typeDialog() {
     return;
   }
   if (!r) {
-    const canRun =
-      !snapshot &&
-      rawGraph.files.some((f) =>
-        ['Python', 'TypeScript', 'JavaScript', 'Rust', 'C++'].includes(f.lang),
-      );
+    const canRun = !snapshot && rawGraph.files.some((f) => supportsTypes(f, rawGraph.meta));
     modal(
       'Анализ типов',
-      `<p>Для Python работает Pyright, для JavaScript и TypeScript — TypeScript Compiler API, для Rust — rust-analyzer, для C++ — clangd. Два последних читают временную копию исходников. Scope не запускает сборку проекта.</p>
+      `${policy}<p>Для Python работает Pyright, для JavaScript и TypeScript — TypeScript Compiler API, для Rust — rust-analyzer, для C++ — clangd. Два последних читают временную копию исходников. Scope не запускает сборку проекта.</p>
       <p>У вызовов появятся сигнатуры и типы. Для обработанных файлов прежние связи по именам заменятся результатами анализа. Компоненты и метрики обновятся.</p>
       <p class="muted">Для Blood доступны статические связи. Для Rust отключены build.rs и процедурные макросы, для C++ используется разрешённая часть базы компиляции. Проверка большого проекта может занять несколько минут. Лимит времени — 6 минут.</p>
-      ${canRun ? '<button id="runTypes" class="accent wide">Проверить весь снимок</button>' : snapshot ? 'Этот снимок сохранён без типов. Используйте --semantic при экспорте.' : 'В проекте нет подходящих файлов.'}`,
+      ${canRun ? '<button id="runTypes" class="accent wide">Проверить весь снимок</button>' : snapshot ? 'Этот снимок сохранён без типов. Используйте --semantic при экспорте.' : policy ? '' : 'В проекте нет подходящих файлов.'}`,
     );
     staticSummary();
     if (typeError)
@@ -496,7 +495,7 @@ function typeDialog() {
     `<div class="typeCards"><div><strong>${fmt(r.resolved)}</strong>Цели в проекте</div><div><strong>${fmt(r.checked)}</strong>Проверенные файлы</div><div><strong>${(r.elapsed / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} с</strong>второй проход</div></div>
    <p>В полном снимке для ${fmt(r.resolved)} из ${fmt(r.calls)} вызовов найдены объявления. Остальные включают внешние зависимости, неоднозначные и динамические обращения. До проверки было ${fmt(r.previous)} связей вызова в этих файлах.</p>
    <p>Ссылок на типы, базовые классы и интерфейсы · ${fmt(r.references)}<br>Файлы Pyright · ${fmt(r.python)}<br>Файлы TypeScript / JavaScript · ${fmt(r.web)}</p>
-   ${engineReport(r)}<p class="muted">Пропущено файлов · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для Blood доступны статические ссылки и экспорты.</p>
+   ${policy}${engineReport(r)}<p class="muted">Пропущено файлов · ${fmt(r.skipped)}. Ошибок обработки вызовов · ${fmt(r.errors)}. Unknown и any означают, что часть типов неизвестна. Объявление интерфейса может иметь несколько реализаций. Для Blood доступны статические ссылки и экспорты.</p>
    <button id="allTypes" class="accent wide">Вызовы с типами на карте · ${fmt(ids.length)} ↗</button>`,
   );
   autoControl();

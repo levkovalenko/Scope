@@ -11,6 +11,7 @@ use wry::{
     http::{Request, Response},
 };
 struct Session {
+    remote: Option<remote::Remote>,
     root: Option<PathBuf>,
     base: String,
     committed: bool,
@@ -26,6 +27,13 @@ impl Session {
                 .replace(
                     "const typePolicy = null;",
                     &format!("const typePolicy = {};", serde_json::json!(self.semantic)),
+                )
+                .replace(
+                    "const chooseSource = false;",
+                    &format!(
+                        "const chooseSource = {};",
+                        self.root.is_none() && self.remote.is_none()
+                    ),
                 )
                 .into_bytes());
         }
@@ -66,6 +74,27 @@ impl Session {
         let params: serde_json::Value =
             serde_json::from_slice(req.body()).map_err(|e| e.to_string())?;
         let pick = params["pick"].as_bool().unwrap_or(false);
+        let incoming = params
+            .get("remote")
+            .map(|v| {
+                let options =
+                    serde_json::from_value(v.clone()).map_err(|_| "Проверьте параметры ссылки.")?;
+                remote::Remote::new(options)
+            })
+            .transpose()?;
+        // Commit a new source and credential only after a complete, successful scan.
+        if !pick && let Some(src) = incoming.as_ref().or(self.remote.as_ref()) {
+            let graph = graph::analyze(src)?;
+            remote::cancelled()?;
+            let result = serde_json::to_vec(&graph).map_err(|e| e.to_string())?;
+            if incoming.is_some() {
+                self.remote = incoming;
+            }
+            self.root = None;
+            self.review.clear();
+            self.graph = Some(Arc::new(graph));
+            return Ok(result);
+        }
         let root = if self.root.is_none() || pick {
             rfd::FileDialog::new()
                 .set_title("Открыть папку проекта")
@@ -83,9 +112,16 @@ impl Session {
         let review = params["review"]
             .as_str()
             .unwrap_or(if pick { "" } else { &self.review });
-        let g = graph::analyze(&root, base, committed, review)?;
-        self.review = String::new();
+        let g = graph::analyze(&project::Local {
+            root: &root,
+            base,
+            committed,
+            review,
+        })?;
+        let review = review.to_owned();
         let json = serde_json::to_vec(&g).map_err(|e| e.to_string())?;
+        self.remote = None;
+        self.review = review;
         self.root = Some(root);
         self.base = base.into();
         self.committed = committed;
@@ -122,6 +158,7 @@ pub fn open(
     committed: bool,
     review: String,
     semantic: Option<bool>,
+    remote: Option<remote::Remote>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
@@ -131,6 +168,7 @@ pub fn open(
         .build(&event_loop)
         .map_err(|e| e.to_string())?;
     let state = Arc::new(Mutex::new(Session {
+        remote,
         root,
         base,
         committed,
@@ -152,6 +190,8 @@ pub fn open(
                 let html = req.uri().path() == "/";
                 let result = match req.uri().path() {
                     "/types" if req.method() == "POST" => check_types(&shared),
+                    "/remote/status" => Ok(remote::status(false)),
+                    "/remote/cancel" if req.method() == "POST" => Ok(remote::status(true)),
                     "/types/status" => Ok(semantic::status(false)),
                     "/types/cancel" if req.method() == "POST" => Ok(semantic::status(true)),
                     _ => shared.lock().unwrap().api(req),

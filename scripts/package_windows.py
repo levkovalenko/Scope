@@ -145,7 +145,7 @@ def main():
                          "docs/assets/types.png", "docs/assets/Django-LICENSE.txt",
                          "docs/assets/review.png", "docs/assets/routes-before.png",
                          "docs/assets/routes-after.png", "docs/assets/quality.png",
-                         "docs/assets/compare.png"):
+                         "docs/assets/compare.png", "docs/assets/remote.png"):
                 z.write(ROOT / name, "Scope/" + name)
             for directory in ("notices", "engines", "docs/wiki"):
                 pack_folder(z, ROOT / directory, directory)
@@ -153,7 +153,8 @@ def main():
             z.writestr("Scope/START-HERE.txt", (
                 f"Scope {VERSION} · Windows x64\r\n\r\n"
                 "В меню «Пуск» выберите Scope. Для ZIP распакуйте весь архив и запустите scope-map.exe. Нужен WebView2 Runtime.\r\n"
-                "Выберите папку sample и найдите Tariff.evaluate. Проверка типов запускается автоматически.\r\n"
+                "Вставьте HTTPS-ссылку на GitHub или GitLab, PR или MR. Для корпоративного GitLab укажите доверенный сервер.\r\n"
+                "Для локального примера выберите папку sample и найдите Tariff.evaluate. Проверка типов запускается автоматически.\r\n"
                 "Для обсуждения протяните + у номеров строк. Учебный проект поставляется без Git. Для сравнения веток нужен Git в PATH.\r\n"
                 "Подробные инструкции приведены в docs/wiki/Home.md. Сборка не подписана.\r\n"
             ).encode("utf-8-sig"))

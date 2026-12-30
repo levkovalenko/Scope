@@ -4,6 +4,8 @@
 
 ## Сборка из исходников
 
+На Linux для HTTPS нужны pkg-config и заголовки OpenSSL, в Debian и Ubuntu это пакеты `pkg-config` и `libssl-dev`. В Windows используется системная TLS-библиотека. [Запуск по ссылке и токены](Remote.md).
+
 Для повторения сборки использовались Rust 1.89.0, Cargo.lock, компилятор C и системный линкер. На Windows подходит Rust MSVC и Visual Studio Build Tools с C++. Под Linux использовался GCC. Установка Rust, зависимостей Cargo и Git требует собственного окружения. Для готового интерфейса npm не требуется. Готовый ZIP Windows содержит оба языковых сервера. Для сборки из исходников на Linux установите rust-analyzer через rustup и clangd через пакетный менеджер. В PATH нужны исполняемые файлы. Можно указать абсолютные пути в `SCOPE_RUST_ANALYZER` и `SCOPE_CLANGD`. На Linux для проверки типов нужен Node.js 22 или 24 в PATH. При самостоятельной сборке под Windows поместите папку engines с Node.js рядом с программой, см. engines/README.md. Предварительно собранный модуль Blood уже в web/graph.wasm.
 
 ```sh
@@ -40,7 +42,7 @@ target/release/scope-map ./project --base origin/main --review https://gitlab.ex
 
 ## Проверки
 
-Для интеграционных тестов нужны Python 3 и Git. Браузерный сценарий дополнительно использует Playwright и Chromium. Для запуска полного набора в Linux нужны Node.js 22 или 24, Python 3.11+ и Chromium. У тестовых Git-репозиториев нет внешних зависимостей.
+Для интеграционных тестов нужны Python 3, Git и openssl. `tests/remote.py` создаёт локальный HTTPS-сервер с временным тестовым сертификатом и проверяет GitLab API без внешнего аккаунта. Браузерный сценарий дополнительно использует Playwright и Chromium. Для запуска полного набора в Linux нужны Node.js 22 или 24, Python 3.11+ и Chromium. У тестовых Git-репозиториев нет внешних зависимостей.
 
 ```sh
 python3 tests/verify.py target/release/scope-map

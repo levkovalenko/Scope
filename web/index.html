@@ -28,7 +28,7 @@
           <path d="m3 16 13 7 13-7M3 22l13 7 13-7" /></svg
         >Scope
       </div>
-      <button id="project" title="Открыть папку">Проект</button>
+      <button id="project" title="Открыть проект по ссылке или выбрать папку">Проект</button>
       <button id="branch" title="База сравнения"></button>
       <div class="space"></div>
       <div id="modes" role="group" aria-label="Вид графа">
@@ -127,6 +127,7 @@
     <div id="busy">Строю карту…</div>
     <script>
       const typePolicy = null;
+      const chooseSource = false;
       const snapshot = __SNAPSHOT__,
         binary = '__WASM__';
     </script>
@@ -138,6 +139,7 @@
       /*MOVE*/
       /*MAP*/
       /*WORK*/
+      /*SOURCES*/
       /*APP*/
       /*THREADS*/
     </script>

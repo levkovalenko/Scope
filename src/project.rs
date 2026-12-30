@@ -11,13 +11,55 @@ use std::{
     time::Duration,
 };
 
-const MAX: u64 = 2 * 1024 * 1024;
+pub(crate) const MAX: u64 = 2 * 1024 * 1024;
 type Inventory = BTreeMap<String, String>;
+pub type Sources = BTreeMap<String, String>;
+
+/// A source resolves both sides together. No paths or network handles are
+/// passed on to the linkers, the cycle checker or the code viewer.
+pub trait ProjectSource {
+    fn snapshot(&self) -> Result<Snapshot, String>;
+}
+pub struct Snapshot {
+    pub meta: Meta,
+    pub files: Vec<File>,
+    pub baseline: Option<(Meta, Vec<File>)>,
+}
+
+pub struct Local<'a> {
+    pub root: &'a Path,
+    pub base: &'a str,
+    pub committed: bool,
+    pub review: &'a str,
+}
+
+impl ProjectSource for Local<'_> {
+    fn snapshot(&self) -> Result<Snapshot, String> {
+        let (mut meta, files) = collect(self.root, self.base, self.committed, self.review)?;
+        let mut baseline = None;
+        if meta.git && (meta.head != meta.base || files.iter().any(|f| !f.diff.status.is_empty())) {
+            match git_baseline(self.root, &meta.base) {
+                Ok(pair) => baseline = Some(pair),
+                Err(reason) => meta
+                    .warnings
+                    .push(format!("Сравнение циклов недоступно · {reason}")),
+            }
+        }
+        Ok(Snapshot {
+            meta,
+            files,
+            baseline,
+        })
+    }
+}
+
 #[derive(Serialize, Default)]
 pub struct Meta {
     pub title: String,
     pub key: String,
     pub git: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<crate::remote::Origin>,
     pub branch: String,
     pub head: String,
     pub base: String,
@@ -79,7 +121,7 @@ fn query(root: &Path, args: &[&str]) -> Result<String, String> {
         .trim_end_matches(['\n', '\r'])
         .to_string())
 }
-fn excluded(p: &str) -> bool {
+pub(crate) fn excluded(p: &str) -> bool {
     p.split('/').any(|s| {
         matches!(
             s,
@@ -98,7 +140,7 @@ fn excluded(p: &str) -> bool {
         )
     }) || p.ends_with(".min.js")
 }
-fn manifest(path: &str) -> bool {
+pub(crate) fn manifest(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
     name == "Cargo.toml"
         || name == "compile_commands.json"
@@ -328,14 +370,18 @@ fn library(path: &str, text: &str) -> bool {
         && text.contains("Copyright (c) Microsoft Corporation")
         && text.contains(r#"reference no-default-lib="true""#)
 }
-pub fn baseline(root: &Path, rev: &str) -> Result<(Meta, Vec<File>), String> {
+fn git_baseline(root: &Path, rev: &str) -> Result<(Meta, Vec<File>), String> {
     let mut meta = Meta::default();
     let entries = tree(root, rev, &mut meta)?;
+    Ok(baseline_files(
+        meta,
+        blobs(root, &entries)?.into_iter().collect(),
+    ))
+}
+
+fn baseline_files(mut meta: Meta, sources: Sources) -> (Meta, Vec<File>) {
     let mut files = vec![];
-    for (path, text) in blobs(root, &entries)?
-        .into_iter()
-        .collect::<BTreeMap<_, _>>()
-    {
+    for (path, text) in sources {
         if manifest(&path) {
             meta.manifests.insert(path, text);
             continue;
@@ -357,10 +403,10 @@ pub fn baseline(root: &Path, rev: &str) -> Result<(Meta, Vec<File>), String> {
             diff: Change::default(),
         });
     }
-    Ok((meta, files))
+    (meta, files)
 }
 
-pub fn collect(
+fn collect(
     root: &Path,
     base: &str,
     committed: bool,
@@ -460,40 +506,18 @@ pub fn collect(
     } else if committed || (!base.is_empty() && base != "HEAD") {
         return Err("Для сравнения веток нужен Git и хотя бы один коммит".into());
     }
-    let mut sources = if committed {
+    let sources = if committed {
         blobs(root, &head)?.into_iter().collect::<BTreeMap<_, _>>()
     } else {
         work(root, &mut meta)
     };
-    for key in sources
-        .keys()
-        .filter(|k| manifest(k))
-        .cloned()
-        .collect::<Vec<_>>()
-    {
-        meta.manifests
-            .insert(key.clone(), sources.remove(&key).unwrap());
-    }
     old.retain(|k, _| !manifest(k));
-    // The TS worker already supplies its own standard library. Do not rank
-    // vendored copies as project declarations. Keep changed files for review.
-    sources.retain(|path, text| {
-        let stdlib =
-            library(path, text) && !changes.contains(path) && (!meta.git || old.contains_key(path));
-        meta.standard_libraries += usize::from(stdlib);
-        !stdlib
-    });
     let wanted = old
         .iter()
         .filter(|(k, _)| changes.contains(*k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let mut before = blobs(root, &wanted)?;
-    for path in before.keys() {
-        if !sources.contains_key(path) && (committed || !root.join(path).exists()) {
-            sources.insert(path.clone(), String::new());
-        }
-    }
+    let before = blobs(root, &wanted)?;
     let deleted: HashSet<_> = before
         .keys()
         .filter(|k| {
@@ -505,6 +529,71 @@ pub fn collect(
         })
         .cloned()
         .collect();
+    Ok(assemble(
+        meta,
+        sources,
+        old.into_keys().collect(),
+        before,
+        deleted,
+        churn,
+    ))
+}
+
+/// Both trees are read from immutable commits. Missing data must not be
+/// interpreted as a deletion: the provider removes skipped paths on both sides.
+pub fn from_trees(meta: Meta, sources: Sources, base: Option<Sources>) -> Snapshot {
+    let mut before = HashMap::new();
+    let mut deleted = HashSet::new();
+    let tracked = if let Some(old) = &base {
+        for (path, text) in old {
+            if manifest(path) || sources.get(path) == Some(text) {
+                continue;
+            }
+            before.insert(path.clone(), text.clone());
+            if !sources.contains_key(path) {
+                deleted.insert(path.clone());
+            }
+        }
+        old.keys().cloned().collect()
+    } else {
+        sources.keys().cloned().collect()
+    };
+    let (meta, files) = assemble(meta, sources, tracked, before, deleted, HashMap::new());
+    Snapshot {
+        meta,
+        files,
+        baseline: base.map(|items| baseline_files(Meta::default(), items)),
+    }
+}
+
+fn assemble(
+    mut meta: Meta,
+    mut sources: Sources,
+    tracked: HashSet<String>,
+    mut before: HashMap<String, String>,
+    deleted: HashSet<String>,
+    churn: HashMap<String, usize>,
+) -> (Meta, Vec<File>) {
+    use std::hash::{Hash, Hasher};
+    for path in &deleted {
+        sources.insert(path.clone(), String::new());
+    }
+    for key in sources
+        .keys()
+        .filter(|k| manifest(k))
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        meta.manifests
+            .insert(key.clone(), sources.remove(&key).unwrap());
+    }
+    sources.retain(|path, text| {
+        let stdlib = library(path, text)
+            && !before.contains_key(path)
+            && (!meta.git || tracked.contains(path));
+        meta.standard_libraries += usize::from(stdlib);
+        !stdlib
+    });
     let files = sources
         .into_iter()
         .map(|(path, text)| {
@@ -513,7 +602,7 @@ pub fn collect(
                 ""
             } else if deleted.contains(&path) {
                 "D"
-            } else if !old.contains_key(&path) {
+            } else if !tracked.contains(&path) {
                 "A"
             } else if prev.is_some() {
                 "M"
@@ -544,7 +633,7 @@ pub fn collect(
             }
         })
         .collect();
-    Ok((meta, files))
+    (meta, files)
 }
 
 #[cfg(test)]

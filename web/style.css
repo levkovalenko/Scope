@@ -2067,3 +2067,101 @@ input[type='checkbox'] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+body.landing {
+  background: radial-gradient(ellipse at 50% 35%, #1c3238, transparent 65%), #10161d;
+}
+body.landing header > :not(.brand),
+body.landing main,
+body.landing footer {
+  visibility: hidden;
+}
+body.landing #panel::backdrop {
+  background: transparent;
+}
+#panel:has(#sources) {
+  width: 570px;
+  padding: 26px;
+}
+.sourceGroup {
+  border: 1px solid #354450;
+  background: #131c25;
+  padding: 18px;
+  border-radius: 12px;
+}
+.sourceTitle,
+#localProject,
+.nativeOpt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sourceTitle {
+  justify-content: space-between;
+  font-size: 16px;
+  color: #91ecd1;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.sourceTitle small {
+  font-weight: 450;
+}
+#sources small,
+#remoteHint {
+  color: #99acbb;
+  line-height: 1.55;
+  font-size: 12px;
+}
+#remoteHint {
+  margin-top: 7px;
+}
+#sources label {
+  font-size: 13px;
+  color: #cbdae7;
+}
+#sources input:not([type='checkbox']) {
+  margin-top: 7px;
+  min-height: 39px;
+  border: 1px solid #354453;
+}
+#sources input:focus {
+  outline: 1px solid #73daba;
+}
+#access {
+  margin: 16px 0;
+}
+#access summary {
+  font-size: 13px;
+  color: #a6c8e7;
+  cursor: pointer;
+}
+#access label {
+  margin-top: 14px;
+}
+#access label:not(.nativeOpt) {
+  display: block;
+}
+#localProject {
+  margin: 14px 0;
+  justify-content: center;
+}
+#localProject svg {
+  width: 18px;
+  height: 18px;
+}
+#localProject,
+#openLink,
+#reloadSource,
+#editSource {
+  min-height: 39px;
+}
+.remoteAddress {
+  overflow-wrap: anywhere;
+  color: #8dc4f3;
+}
+#editSource {
+  margin-top: 8px;
+}
+#remotePhase {
+  color: #91dec9;
+}
