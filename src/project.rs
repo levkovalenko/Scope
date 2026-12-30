@@ -29,13 +29,15 @@ pub struct Snapshot {
 pub struct Local<'a> {
     pub root: &'a Path,
     pub base: &'a str,
+    pub head: &'a str,
     pub committed: bool,
     pub review: &'a str,
 }
 
 impl ProjectSource for Local<'_> {
     fn snapshot(&self) -> Result<Snapshot, String> {
-        let (mut meta, files) = collect(self.root, self.base, self.committed, self.review)?;
+        let (mut meta, files) =
+            collect(self.root, self.base, self.head, self.committed, self.review)?;
         let mut baseline = None;
         if meta.git && (meta.head != meta.base || files.iter().any(|f| !f.diff.status.is_empty())) {
             match git_baseline(self.root, &meta.base) {
@@ -57,6 +59,10 @@ impl ProjectSource for Local<'_> {
 pub struct Meta {
     pub title: String,
     pub key: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub legacy_key: String,
+    pub target: String,
+    pub selected: String,
     pub git: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::remote::Origin>,
@@ -406,13 +412,47 @@ fn baseline_files(mut meta: Meta, sources: Sources) -> (Meta, Vec<File>) {
     (meta, files)
 }
 
+#[cfg(any(windows, test))]
+pub fn branches(root: &Path) -> Result<Vec<String>, String> {
+    Ok(query(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads",
+            "refs/remotes",
+            "refs/tags",
+        ],
+    )?
+    .lines()
+    .filter(|s| !s.ends_with("/HEAD"))
+    .map(str::to_owned)
+    .collect())
+}
+fn commit(root: &Path, name: &str) -> Result<String, String> {
+    query(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{name}^{{commit}}"),
+        ],
+    )
+    .map_err(|_| format!("Не найдена версия {name}"))
+}
+
 fn collect(
     root: &Path,
     base: &str,
+    selected: &str,
     committed: bool,
     review: &str,
 ) -> Result<(Meta, Vec<File>), String> {
-    let committed = committed || !review.is_empty();
+    if !selected.is_empty() && !review.is_empty() {
+        return Err("Выберите либо версию, либо PR/MR.".into());
+    }
+    let committed = committed || !review.is_empty() || !selected.is_empty();
     if !root.is_dir() {
         return Err("Выберите папку с проектом".into());
     }
@@ -430,6 +470,7 @@ fn collect(
             .into(),
         committed,
         reference: base.into(),
+        selected: selected.into(),
         ..Default::default()
     };
     use std::hash::{Hash, Hasher};
@@ -445,19 +486,28 @@ fn collect(
         meta.head = rev;
         meta.branch = query(root, &["branch", "--show-current"]).unwrap_or_default();
         let reference = if base.is_empty() { "HEAD" } else { base };
-        let target = query(
-            root,
-            &[
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                &format!("{reference}^{{commit}}"),
-            ],
-        )
-        .map_err(|_| format!("Не найдена локальная база {reference}"))?;
+        let target = commit(root, reference)
+            .map_err(|_| format!("Не найдена локальная база {reference}"))?;
+        meta.target = target.clone();
+        if !selected.is_empty() && selected != "HEAD" {
+            meta.head = commit(root, selected)?;
+            meta.branch = selected.into();
+        }
         if !review.is_empty() {
             (meta.head, meta.branch) = fetch_review(root, review)?;
         }
+        meta.legacy_key = meta.key;
+        if review.is_empty() {
+            let identity = if meta.branch.is_empty() {
+                &meta.head
+            } else {
+                &meta.branch
+            };
+            (reference, identity, committed).hash(&mut key);
+        } else {
+            meta.branch.hash(&mut key);
+        }
+        meta.key = format!("local-{:016x}", key.finish());
         meta.base = query(root, &["merge-base", &target, &meta.head])?;
         old = tree(root, &meta.base.clone(), &mut meta)?;
         if committed {

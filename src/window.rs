@@ -6,24 +6,22 @@ use tao::{
     event_loop::{ControlFlow, EventLoop},
     window::WindowBuilder,
 };
+use workspace::{Session, Workspace};
 use wry::{
     WebViewBuilder,
     http::{Request, Response},
 };
-struct Session {
-    remote: Option<remote::Remote>,
-    root: Option<PathBuf>,
-    base: String,
-    committed: bool,
-    graph: Option<Arc<Graph>>,
+struct Desktop {
+    tabs: Workspace,
     semantic: Option<bool>,
-    review: String,
 }
-impl Session {
+impl Desktop {
     fn api(&mut self, req: Request<Vec<u8>>) -> Result<Vec<u8>, String> {
         let path = req.uri().path();
+        let current = &self.tabs.active;
         if path == "/" {
             return Ok(document("null")
+                .replace("const desktop = false;", "const desktop = true;")
                 .replace(
                     "const typePolicy = null;",
                     &format!("const typePolicy = {};", serde_json::json!(self.semantic)),
@@ -32,7 +30,7 @@ impl Session {
                     "const chooseSource = false;",
                     &format!(
                         "const chooseSource = {};",
-                        self.root.is_none() && self.remote.is_none()
+                        current.root.is_none() && current.remote.is_none()
                     ),
                 )
                 .into_bytes());
@@ -41,7 +39,7 @@ impl Session {
             .strip_prefix("/file/")
             .and_then(|s| s.parse::<usize>().ok())
         {
-            let f = self
+            let f = current
                 .graph
                 .as_ref()
                 .and_then(|g| g.files.get(id))
@@ -49,7 +47,7 @@ impl Session {
             return Ok(parse::detail(&f.path, &f.text).to_string().into_bytes());
         }
         if path == "/search" && req.method() == "POST" {
-            let g = self.graph.as_ref().ok_or("Сначала откройте проект")?;
+            let g = current.graph.as_ref().ok_or("Сначала откройте проект")?;
             return graph::search(&g.files, req.body());
         }
         if path == "/save" && req.method() == "POST" {
@@ -68,72 +66,109 @@ impl Session {
             std::fs::write(output, data).map_err(|e| e.to_string())?;
             return Ok(b"true".to_vec());
         }
-        if path != "/scan" || req.method() != "POST" {
+        if path == "/history" {
+            return Ok(self.tabs.list().to_string().into_bytes());
+        }
+        if req.method() != "POST" {
             return Err("Нет такой команды".into());
         }
         let params: serde_json::Value =
             serde_json::from_slice(req.body()).map_err(|e| e.to_string())?;
-        let pick = params["pick"].as_bool().unwrap_or(false);
-        let incoming = params
-            .get("remote")
-            .map(|v| {
-                let options =
-                    serde_json::from_value(v.clone()).map_err(|_| "Проверьте параметры ссылки.")?;
-                remote::Remote::new(options)
-            })
-            .transpose()?;
-        // Commit a new source and credential only after a complete, successful scan.
-        if !pick && let Some(src) = incoming.as_ref().or(self.remote.as_ref()) {
-            let graph = graph::analyze(src)?;
-            remote::cancelled()?;
-            let result = serde_json::to_vec(&graph).map_err(|e| e.to_string())?;
-            if incoming.is_some() {
-                self.remote = incoming;
+        let key = params["key"].as_str().unwrap_or_default();
+        match path {
+            "/close" => self.tabs.close(key),
+            "/forget" => self.tabs.forget(key),
+            "/branches" => {
+                let names = if let Some(source) = &current.remote {
+                    source.branches()?
+                } else {
+                    project::branches(current.root.as_deref().ok_or("Сначала откройте проект")?)?
+                };
+                return serde_json::to_vec(&names).map_err(|e| e.to_string());
             }
-            self.root = None;
-            self.review.clear();
-            self.graph = Some(Arc::new(graph));
-            return Ok(result);
+            "/credentials/delete" => {
+                let remote = remote::Remote::new(remote::Options {
+                    link: params["link"].as_str().unwrap_or_default().into(),
+                    server: params["server"].as_str().unwrap_or_default().into(),
+                    ..Default::default()
+                })?;
+                vault::forget(&remote.server)?;
+            }
+            "/scan" => return self.scan(&params),
+            _ => return Err("Нет такой команды".into()),
         }
-        let root = if self.root.is_none() || pick {
-            rfd::FileDialog::new()
+        Ok(b"true".to_vec())
+    }
+
+    fn scan(&mut self, params: &serde_json::Value) -> Result<Vec<u8>, String> {
+        let current = &self.tabs.active;
+        let mut save = false;
+        let mut next = if let Some(key) = params["resume"].as_str() {
+            self.tabs.reopen(key)?
+        } else if let Some(input) = params.get("remote") {
+            let options =
+                serde_json::from_value(input.clone()).map_err(|_| "Проверьте параметры ссылки.")?;
+            save = params["access"] == "save";
+            let src = remote::Remote::new(options)?;
+            if save && (src.token.is_empty() || src.token.len() > 2560) {
+                return Err("Для сохранения нужен токен длиной до 2560 байт.".into());
+            }
+            Session {
+                remote: Some(src),
+                saved: params["access"] == "saved" || save,
+                ..Default::default()
+            }
+        } else if params["pick"] == true || (current.root.is_none() && current.remote.is_none()) {
+            let root = rfd::FileDialog::new()
                 .set_title("Открыть папку проекта")
                 .pick_folder()
-                .ok_or("Папка не выбрана")?
+                .ok_or("Папка не выбрана")?;
+            Session {
+                root: Some(root),
+                base: "HEAD".into(),
+                ..Default::default()
+            }
         } else {
-            self.root.clone().unwrap()
+            let mut s = current.clone();
+            if let Some(base) = params["base"].as_str() {
+                s.compare(
+                    base,
+                    params["head"].as_str().unwrap_or_default(),
+                    params["committed"] == true,
+                    params["review"].as_str().unwrap_or_default(),
+                )?;
+                s.graph = None;
+            }
+            if params["refresh"] == true {
+                s.graph = None;
+            }
+            s
         };
-        let base = params["base"]
-            .as_str()
-            .unwrap_or(if pick { "HEAD" } else { &self.base });
-        let committed = params["committed"]
-            .as_bool()
-            .unwrap_or(!pick && self.committed);
-        let review = params["review"]
-            .as_str()
-            .unwrap_or(if pick { "" } else { &self.review });
-        let g = graph::analyze(&project::Local {
-            root: &root,
-            base,
-            committed,
-            review,
-        })?;
-        let review = review.to_owned();
-        let json = serde_json::to_vec(&g).map_err(|e| e.to_string())?;
-        self.remote = None;
-        self.review = review;
-        self.root = Some(root);
-        self.base = base.into();
-        self.committed = committed;
-        self.graph = Some(Arc::new(g));
-        Ok(json)
+        if next.graph.is_none() {
+            if let Some(src) = &mut next.remote
+                && next.saved
+                && !save
+            {
+                src.token = vault::read(&src.server)?;
+            }
+            next.analyze()?;
+        }
+        // The previous view stays active on network, Git or vault failures.
+        self.tabs.activate_with(next, |tab| {
+            if save && let Some(src) = &tab.remote {
+                vault::save(&src.server, &src.token)?;
+            }
+            Ok(())
+        })
     }
 }
 // Do not lock file/AST/search access while the language engines are running.
-fn check_types(shared: &Mutex<Session>) -> Result<Vec<u8>, String> {
+fn check_types(shared: &Mutex<Desktop>) -> Result<Vec<u8>, String> {
     let snapshot = shared
         .lock()
         .unwrap()
+        .tabs
+        .active
         .graph
         .clone()
         .ok_or("Сначала откройте проект")?;
@@ -143,6 +178,8 @@ fn check_types(shared: &Mutex<Session>) -> Result<Vec<u8>, String> {
     let (result, start) = semantic::check(&snapshot)?;
     let mut session = shared.lock().unwrap();
     let graph = session
+        .tabs
+        .active
         .graph
         .as_mut()
         .filter(|g| Arc::ptr_eq(g, &snapshot))
@@ -155,6 +192,7 @@ fn check_types(shared: &Mutex<Session>) -> Result<Vec<u8>, String> {
 pub fn open(
     root: Option<PathBuf>,
     base: String,
+    head: String,
     committed: bool,
     review: String,
     semantic: Option<bool>,
@@ -167,18 +205,24 @@ pub fn open(
         .with_min_inner_size(LogicalSize::new(920., 620.))
         .build(&event_loop)
         .map_err(|e| e.to_string())?;
-    let state = Arc::new(Mutex::new(Session {
+    let directory = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|p| p.join("ScopeMap"));
+    let active = Session {
         remote,
         root,
         base,
+        head,
         committed,
-        graph: None,
-        semantic,
-        review,
-    }));
-    let directory = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .map(|p| p.join("ScopeMap").join("WebView"));
+        review: review.split(['?', '#']).next().unwrap_or_default().into(),
+        ..Default::default()
+    };
+    let tabs = Workspace::new(
+        active,
+        directory.as_ref().map(|p| p.join("workspaces.json")),
+    );
+    let state = Arc::new(Mutex::new(Desktop { tabs, semantic }));
+    let directory = directory.map(|p| p.join("WebView"));
     let mut ctx = wry::WebContext::new(directory);
     let webview = WebViewBuilder::new_with_web_context(&mut ctx)
         .with_navigation_handler(|s| {

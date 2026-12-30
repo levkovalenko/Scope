@@ -71,6 +71,7 @@ function dropDraft() {
   )
     return false;
   box?.remove();
+  if (box) savePlace();
   return true;
 }
 function openComposer(range, action = 'new', index = -1) {
@@ -94,6 +95,7 @@ function openComposer(range, action = 'new', index = -1) {
   const box = document.createElement('section');
   box.id = 'compose';
   box.className = 'discussion composing';
+  box.draft = { pos, action, id: item?.id };
   box.original = editing ? item.message.trim() : '';
   box.innerHTML = `<div class="row"><span class="rangeTag">${rangeTitle(pos)}</span>
       <strong>${heading}</strong><span class="space"></span>
@@ -141,13 +143,17 @@ function openComposer(range, action = 'new', index = -1) {
     }
     box.remove();
     persist();
+    savePlace();
     drawThreads();
     codePane
       .querySelector('[data-thread="' + (item ? index : notes.length - 1) + '"]')
       ?.scrollIntoView({ block: 'nearest' });
   }
   $('postInline').onclick = submit;
-  $('discardInline').onclick = () => box.remove();
+  $('discardInline').onclick = () => {
+    box.remove();
+    savePlace();
+  };
   field.onkeydown = (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();

@@ -86,21 +86,39 @@ function arrange(slots, parent = null) {
     pairs.get(k).w++;
   }
   if (!pairs.size) return ids;
-  function cost() {
-    const nodes = new Map(ids.map((id, i) => [id, slots[i]]));
-    let total = 0;
-    for (const { a, b, w } of pairs.values()) {
-      const A = nodes.get(a),
-        B = nodes.get(b),
-        x = B.col - A.col,
+  // Geometry is constant during the swap search. Precompute the cost of
+  // every possible slot pair and update only the two displaced positions.
+  const at = new Map(ids.map((id, i) => [id, i]));
+  const links = Array.from(pairs.values(), ({ a, b, w }) => ({
+    a: at.get(a),
+    b: at.get(b),
+    weight: Math.sqrt(w),
+  }));
+  const order = ids.map((_, i) => i),
+    position = order.slice();
+  const costs = slots.map((A) =>
+    slots.map((B) => {
+      const x = B.col - A.col,
         y = B.row - A.row;
-      total +=
-        Math.sqrt(w) *
-        (Math.hypot(x, y) +
-          0.35 * (!!x && !!y) +
-          0.45 * Math.max(0, Math.abs(y) + Math.abs(x) - 1) +
-          0.32 * Math.max(0, -x - y));
-    }
+      return (
+        Math.hypot(x, y) +
+        0.35 * (!!x && !!y) +
+        0.45 * Math.max(0, Math.abs(y) + Math.abs(x) - 1) +
+        0.32 * Math.max(0, -x - y)
+      );
+    }),
+  );
+  function swap(i, j) {
+    const a = order[i],
+      b = order[j];
+    order[i] = b;
+    order[j] = a;
+    position[a] = j;
+    position[b] = i;
+  }
+  function cost() {
+    let total = 0;
+    for (const { a, b, weight } of links) total += weight * costs[position[a]][position[b]];
     return total;
   }
   let best = cost();
@@ -108,16 +126,16 @@ function arrange(slots, parent = null) {
     let changed = false;
     for (let i = 0; i < ids.length; i++)
       for (let j = i + 1; j < ids.length; j++) {
-        [ids[i], ids[j]] = [ids[j], ids[i]];
+        swap(i, j);
         const q = cost();
         if (q < best - 0.001) {
           best = q;
           changed = true;
-        } else [ids[i], ids[j]] = [ids[j], ids[i]];
+        } else swap(i, j);
       }
     if (!changed) break;
   }
-  return ids;
+  return order.map((i) => ids[i]);
 }
 function layout() {
   const { cols, rows } = grid(roots.length, Math.max(300, W - 100), Math.max(180, H - 130), true);

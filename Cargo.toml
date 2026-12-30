@@ -1,6 +1,6 @@
 [package]
 name = "scope-map"
-version = "0.6.2"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
 
@@ -28,6 +28,7 @@ cc = "1"
 strip = true
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 wry = {version = "0.53", default-features = false, features = ["protocol"]}
 tao = {version = "0.34", default-features = false, features = ["rwh_06"]}
 rfd = {version = "0.15", default-features = false}

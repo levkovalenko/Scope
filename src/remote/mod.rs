@@ -1,5 +1,5 @@
 //! Resolve provider metadata once, then read immutable SHA-addressed trees.
-//! Credentials stay in the session. Only Origin is visible to the graph/UI.
+//! Only a native session has access to credentials. Only Origin is visible to the graph/UI.
 mod archive;
 mod http;
 mod link;
@@ -21,6 +21,7 @@ pub struct Origin {
     pub link: String,
     pub server: String,
     pub revision: String,
+    pub base: String,
     pub review: Option<u64>,
     pub native: bool,
     pub target: String,
@@ -92,6 +93,52 @@ fn sha(v: &Value, key: &str) -> Result<String, String> {
     Ok(s)
 }
 impl Remote {
+    #[cfg(windows)]
+    pub fn branches(&self) -> Result<Vec<String>, String> {
+        STAGE.store(1, Ordering::Relaxed);
+        let path = match self.provider {
+            Provider::GitLab => "repository/branches",
+            Provider::GitHub => "branches",
+        };
+        let page = http::Client::new(self).json(&format!("{}/{path}?per_page=100", self.api()))?;
+        page.as_array()
+            .ok_or("Список веток недоступен")?
+            .iter()
+            .map(|b| field(b, "/name"))
+            .collect()
+    }
+    fn commit(&self, client: &dyn Transport, reference: &str) -> Result<String, String> {
+        let name = encode(reference);
+        let api = self.api();
+        match self.provider {
+            Provider::GitHub => sha(
+                &client.json(&format!("{api}/commits?sha={name}&per_page=1"))?,
+                "/0/sha",
+            ),
+            Provider::GitLab => sha(
+                &client.json(&format!("{api}/repository/commits/{name}"))?,
+                "/id",
+            ),
+        }
+    }
+    fn common(&self, client: &dyn Transport, target: &str, head: &str) -> Result<String, String> {
+        let api = self.api();
+        if target == head {
+            return Ok(head.into());
+        }
+        match self.provider {
+            Provider::GitHub => sha(
+                &client.json(&format!("{api}/compare/{target}...{head}?per_page=1"))?,
+                "/merge_base_commit/sha",
+            ),
+            Provider::GitLab => sha(
+                &client.json(&format!(
+                    "{api}/repository/merge_base?refs%5B%5D={target}&refs%5B%5D={head}"
+                ))?,
+                "/id",
+            ),
+        }
+    }
     fn resolve(&self, client: &dyn Transport) -> Result<Revision, String> {
         let api = self.api();
         if let Some(id) = self.review {
@@ -100,12 +147,10 @@ impl Remote {
                     let pr = client.json(&format!("{api}/pulls/{id}"))?;
                     let target = sha(&pr, "/base/sha")?;
                     let head = sha(&pr, "/head/sha")?;
-                    let comparison =
-                        client.json(&format!("{api}/compare/{target}...{head}?per_page=1"))?;
                     Ok(Revision {
                         branch: format!("PR #{id} · {}", field(&pr, "/head/ref")?),
                         reference: field(&pr, "/base/ref")?,
-                        base: sha(&comparison, "/merge_base_commit/sha")?,
+                        base: self.common(client, &target, &head)?,
                         target,
                         head,
                         head_api: api,
@@ -133,22 +178,19 @@ impl Remote {
         } else {
             self.revision.clone()
         };
-        let name = encode(&branch);
-        let head = match self.provider {
-            Provider::GitHub => sha(
-                &client.json(&format!("{api}/commits?sha={name}&per_page=1"))?,
-                "/0/sha",
-            )?,
-            Provider::GitLab => sha(
-                &client.json(&format!("{api}/repository/commits/{name}"))?,
-                "/id",
-            )?,
+        let head = self.commit(client, &branch)?;
+        let (reference, target, base) = if self.base.is_empty() {
+            (branch.clone(), head.clone(), head.clone())
+        } else {
+            let target = self.commit(client, &self.base)?;
+            let base = self.common(client, &target, &head)?;
+            (self.base.clone(), target, base)
         };
         Ok(Revision {
-            reference: branch.clone(),
+            reference,
             branch,
-            base: head.clone(),
-            target: head.clone(),
+            base,
+            target,
             head,
             head_api: api,
         })
@@ -169,7 +211,7 @@ impl Remote {
             client.get(&self.archive_url(&rev.head_api, &rev.head), true)?,
             &mut skipped,
         )?;
-        let mut base = if self.review.is_some() && rev.base != rev.head {
+        let mut base = if rev.base != rev.head {
             stage(3)?;
             Some(archive::read(
                 client.get(&self.archive_url(&self.api(), &rev.base), true)?,
@@ -192,6 +234,9 @@ impl Remote {
         let link = self.link();
         let mut key = DefaultHasher::new();
         (&link, &self.revision).hash(&mut key);
+        if !self.base.is_empty() {
+            self.base.hash(&mut key);
+        }
         let origin = Origin {
             provider: if self.provider == Provider::GitHub {
                 "GitHub"
@@ -201,14 +246,17 @@ impl Remote {
             link,
             server: self.server.clone(),
             revision: self.revision.clone(),
+            base: self.base.clone(),
             review: self.review,
             native: self.native,
-            target: rev.target,
+            target: rev.target.clone(),
         };
         let meta = Meta {
             title: self.project.clone(),
             key: format!("remote-{:016x}", key.finish()),
             git: true,
+            target: rev.target,
+            selected: self.revision.clone(),
             head: rev.head,
             base: rev.base,
             branch: rev.branch,

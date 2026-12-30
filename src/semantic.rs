@@ -504,6 +504,7 @@ fn cancel_native_pass_preserves_snapshot() {
     let mut g = crate::graph::analyze(&crate::project::Local {
         root: &repo.0,
         base: "HEAD",
+        head: "",
         committed: false,
         review: "",
     })
