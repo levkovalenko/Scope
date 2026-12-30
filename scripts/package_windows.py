@@ -97,8 +97,10 @@ def check(zip_path, folder):
             print("Cross-build, skipping Windows runtime check")
             return
         z.extractall(folder)
-    install = folder / "Scope"
-    graph = folder / "smoke.json"
+    smoke_test(folder / "Scope", folder / "smoke.json")
+
+
+def smoke_test(install, graph):
     env = {**os.environ, "SCOPE_ENGINE_DEBUG": "1"}
     for key in ("SCOPE_RUST_ANALYZER", "SCOPE_CLANGD"):
         env.pop(key, None)
