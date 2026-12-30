@@ -4,6 +4,7 @@ Scope строит локальную карту проекта и помога�
 
 | Задача | Открыть |
 |---|---|
+| Установить .deb, запустить демон, настроить config.toml | [Scope в браузере](Browser.md) |
 | Открыть проект и найти метод | [Первые шаги и навигация](Guide.md) |
 | Открыть по ссылке или подключить корпоративный GitLab | [Удалённые источники](Remote.md) |
 | Проверить ветку, MR или рабочую копию | [Сравнение и замечания](Review.md) |
@@ -11,6 +12,10 @@ Scope строит локальную карту проекта и помога�
 | Собрать приложение и запустить CLI | [Сборка и тесты](Build.md) |
 | Сверить точность и скорость | [Требования и результаты измерений](../../REQUIREMENTS.md) |
 | Предложить изменение | [Правила разработки](../../CONTRIBUTING.md) |
+
+## Версия 0.8.0
+
+- [Браузер, пакет для Ubuntu и Debian и конфигурация сервера](Browser.md)
 
 ## Версия 0.7.0
 
@@ -38,4 +43,4 @@ Scope строит локальную карту проекта и помога�
 - [#6 · Подготовить публикацию замечаний в GitHub PR и GitLab MR](https://github.com/levkovalenko/Scope/issues/6)
 - [#7 · Проверить качество автоматического выделения архитектурных компонент](https://github.com/levkovalenko/Scope/issues/7)
 
-[Сборки Windows](https://github.com/levkovalenko/Scope/releases) · [Все задачи](https://github.com/levkovalenko/Scope/issues)
+[Сборки Linux и Windows](https://github.com/levkovalenko/Scope/releases) · [Все задачи](https://github.com/levkovalenko/Scope/issues)

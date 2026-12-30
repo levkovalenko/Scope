@@ -29,7 +29,6 @@ pub struct Origin {
 
 static STAGE: AtomicUsize = AtomicUsize::new(0);
 const STOP: usize = 9;
-#[cfg(windows)]
 pub fn status(cancel: bool) -> Vec<u8> {
     if cancel {
         STAGE.store(STOP, Ordering::Relaxed);
@@ -93,7 +92,6 @@ fn sha(v: &Value, key: &str) -> Result<String, String> {
     Ok(s)
 }
 impl Remote {
-    #[cfg(windows)]
     pub fn branches(&self) -> Result<Vec<String>, String> {
         STAGE.store(1, Ordering::Relaxed);
         let path = match self.provider {

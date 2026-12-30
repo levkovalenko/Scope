@@ -77,6 +77,20 @@ bash scripts/check.sh
 
 Переменная `CHROMIUM` позволяет указать путь к готовому исполняемому файлу Chromium.
 
+### Пакет для Linux amd64
+
+Для запуска из дерева исходников выполните `target/release/scope-map --serve --open`. [Все параметры и пример конфигурации](Browser.md).
+
+После сборки Rust на Ubuntu 22.04 выполните на Linux amd64 с Python 3.11+, dpkg-deb и binutils
+
+```sh
+python3 scripts/package_linux.py --binary target/release/scope-map
+sudo apt install ./out/Scope-*-linux-amd64.deb
+python3 tests/linux_package.py
+```
+
+Скрипт сверяет SHA-256 скачанных инструментов. В CI пакет устанавливается, запускается и удаляется в контейнерах Ubuntu 22.04, 24.04 и Debian 12, 13. Проверка включает все четыре анализатора, запросы к HTTP API и остановку демона. Для запуска пользовательской службы нужна сессия systemd. `tests/localhost.py` открывает рабочий сервер в Chromium и проверяет ревью с черновиком после перезапуска.
+
 ### Переносимый архив Windows
 
 После `cargo build --locked --release` выполните `python scripts/package_windows.py` из корня проекта. Требуются Python 3.11+, Git, доступ к реестру npm или локальный архив `--node-tgz node-win-x64-22.22.0.tgz`. Для rust-analyzer и clangd нужен доступ к GitHub Releases или каталог `--native-cache` с архивами `ra.zip` и `clangd.zip` из списка `NATIVE` в скрипте. Скрипт проверяет контрольные суммы, собирает ZIP в `out/`, распаковывает его на Windows и проверяет семантический анализ на примере из архива. Для кросс-сборки задайте `--build target/x86_64-pc-windows-gnu/release`. При запуске за пределами Windows проверяются структура архива и формат бинарных файлов.

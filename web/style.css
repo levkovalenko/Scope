@@ -2356,3 +2356,73 @@ body.landing #panel::backdrop {
 #openPair {
   margin: 14px 0;
 }
+
+.folderBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 0;
+}
+.folderBar input {
+  min-width: 0;
+  font: 13px var(--mono);
+}
+.folderBar button {
+  flex-shrink: 0;
+  min-height: 37px;
+}
+#folderHome {
+  display: flex;
+  align-items: center;
+}
+#folderUp {
+  font-size: 18px;
+}
+#folderForm label {
+  color: var(--dim);
+}
+#folders {
+  height: min(41vh, 365px);
+  padding: 6px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#folders button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+}
+#folders button:hover,
+#folders button:focus-visible {
+  background: #22343b;
+}
+#folders svg {
+  flex: none;
+  color: var(--accent);
+}
+#folders button small {
+  margin-left: auto;
+  font-size: 16px;
+}
+#folders > small {
+  display: block;
+  text-align: center;
+  padding: 35px 5px;
+}
+#folderError:empty {
+  display: none;
+}
+#folderError {
+  overflow-wrap: anywhere;
+}
+.pairFields label {
+  display: block;
+}
+#swapRefs {
+  padding: 3px;
+}

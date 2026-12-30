@@ -16,7 +16,6 @@ use std::{
 };
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static PROGRESS: AtomicUsize = AtomicUsize::new(0);
-#[cfg(windows)]
 pub fn status(cancel: bool) -> Vec<u8> {
     if cancel {
         CANCEL.store(true, Ordering::Relaxed);
@@ -171,11 +170,26 @@ fn run(payload: Vec<u8>, native: bool) -> Result<Response, String> {
         .ok_or("Нет пути программы")?
         .join("engines");
     #[cfg(not(windows))]
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engines");
+    let dir = {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let installed = exe
+            .parent()
+            .ok_or("Не найден каталог Scope")?
+            .join("engines");
+        if installed.join("node").is_file() && installed.join("analyze.cjs").is_file() {
+            installed
+        } else {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engines")
+        }
+    };
     #[cfg(windows)]
     let node: PathBuf = dir.join("node.exe");
     #[cfg(not(windows))]
-    let node: PathBuf = "node".into();
+    let node: PathBuf = if dir.join("node").is_file() {
+        dir.join("node")
+    } else {
+        "node".into()
+    };
     let mut cmd = Command::new(node);
     // Own the temporary directory in the parent so cancellation and timeouts
     // remove source copies even if the worker has been forcibly terminated.

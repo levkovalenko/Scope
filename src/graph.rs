@@ -660,7 +660,6 @@ fn link(meta: Meta, mut files: Vec<File>) -> Graph {
 }
 
 // Search only the indexed snapshot. The cursor addresses an allowed file and line.
-#[cfg(any(windows, test))]
 pub fn search(files: &[File], body: &[u8]) -> Result<Vec<u8>, String> {
     #[derive(serde::Deserialize)]
     struct Request {

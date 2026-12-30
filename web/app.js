@@ -83,16 +83,17 @@ function modal(title, body) {
   if (!panel.open) panel.showModal();
 }
 async function request(path, data) {
-  const r = await fetch(
-    path,
-    data
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
-        }
-      : {},
-  );
+  const headers = data ? { 'Content-Type': 'application/json' } : {};
+  if (browserHost) {
+    headers.Authorization = 'Bearer ' + browserSession.key;
+    headers['X-Scope-View'] = String(browserSession.view);
+  }
+  const r = await fetch(path, {
+    method: data ? 'POST' : 'GET',
+    headers,
+    body: data ? JSON.stringify(data) : undefined,
+    redirect: 'error',
+  });
   const json = await r.json();
   if (!r.ok) throw Error(json.error || r.status);
   return json;
@@ -155,6 +156,10 @@ async function scan(opts = {}) {
         sourcePicker({ ...row, revision: row.head }, e.message);
         return;
       }
+    }
+    if (browserHost && opts.pick && opts.path) {
+      chooseFolder(opts.path, e.message);
+      return;
     }
     if (opts.remote || opts.pick) {
       sourcePicker(opts.remote || {}, e.message);
@@ -1219,7 +1224,7 @@ function exportPanel() {
   );
 }
 function saveAs(filename, data, type) {
-  if (!snapshot) {
+  if (!snapshot && !browserHost) {
     request('/save', { name: filename, data })
       .then((ok) => {
         if (ok) panel.close();
@@ -1462,7 +1467,8 @@ document.addEventListener('click', (e) => {
       sourcePicker();
       break;
     case 'pick':
-      scan({ pick: true });
+      if (browserHost) chooseFolder();
+      else scan({ pick: true });
       break;
   }
 });
@@ -1512,7 +1518,8 @@ panel.addEventListener('cancel', (e) => {
 panel.addEventListener('close', () => {
   if ($('readToken')) $('readToken').value = '';
 });
-if (!snapshot && chooseSource) {
+if (browserHost) connectBrowser();
+else if (!snapshot && chooseSource) {
   document.body.classList.add('landing');
   $('busy').hidden = true;
   if (desktop) updateTabs().then(() => sourcePicker());

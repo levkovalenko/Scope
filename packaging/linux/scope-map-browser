@@ -1,0 +1,10 @@
+#!/bin/sh
+# Reuse an existing instance. A desktop session may not have a systemd user bus.
+set -eu
+if /usr/bin/scope-map --link >/dev/null 2>&1; then
+    exec /usr/bin/scope-map --open
+fi
+if command -v systemctl >/dev/null && systemctl --user start scope-map.service; then
+    exec /usr/bin/scope-map --open
+fi
+exec /usr/bin/scope-map --serve --open --quiet

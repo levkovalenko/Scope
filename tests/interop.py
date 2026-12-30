@@ -29,7 +29,7 @@ def verify_self(g):
         assert ("web/app.js", "core/graph.blood", "wasm-export", symbol) in relationships
         assert ("core/package.blood", "core/graph.blood", "ffi", symbol) in relationships
     assert ("src/main.rs", "web/app.js", "include", "app.js") in relationships
-    assert any(("src/window.rs","src/semantic.rs",proof,"check") in relationships for proof in ("rust-path","rust-analyzer"))
+    assert any(("src/api.rs","src/semantic.rs",proof,"check") in relationships for proof in ("rust-path","rust-analyzer"))
     assert ("src/semantic.rs", "engines/analyze.cjs", "command-arg", "analyze.cjs") in relationships
     assert not any(f["path"].endswith("/lib.es5.d.ts") for f in g["files"])
     assert g["meta"]["standard_libraries"] > 0

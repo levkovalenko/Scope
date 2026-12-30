@@ -145,7 +145,8 @@ def main():
                          "docs/assets/types.png", "docs/assets/Django-LICENSE.txt",
                          "docs/assets/review.png", "docs/assets/routes-before.png",
                          "docs/assets/routes-after.png", "docs/assets/quality.png",
-                         "docs/assets/compare.png", "docs/assets/remote.png"):
+                         "docs/assets/compare.png", "docs/assets/remote.png",
+                         "docs/assets/workspaces.png", "docs/assets/browser.png", "config.example.toml"):
                 z.write(ROOT / name, "Scope/" + name)
             for directory in ("notices", "engines", "docs/wiki"):
                 pack_folder(z, ROOT / directory, directory)
@@ -154,6 +155,7 @@ def main():
                 f"Scope {VERSION} · Windows x64\r\n\r\n"
                 "В меню «Пуск» выберите Scope. Для ZIP распакуйте весь архив и запустите scope-map.exe. Нужен WebView2 Runtime.\r\n"
                 "Вставьте HTTPS-ссылку на GitHub или GitLab, PR или MR. Для корпоративного GitLab укажите доверенный сервер.\r\n"
+                "Чтобы запустить в браузере, выполните scope-map.exe --serve --open. Настройки в %APPDATA%\\ScopeMap\\config.toml.\r\n"
                 "Для локального примера выберите папку sample и найдите Tariff.evaluate. Проверка типов запускается автоматически.\r\n"
                 "Для обсуждения протяните + у номеров строк. Учебный проект поставляется без Git. Для сравнения веток нужен Git в PATH.\r\n"
                 "Подробные инструкции приведены в docs/wiki/Home.md. Сборка не подписана.\r\n"

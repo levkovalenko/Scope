@@ -5,6 +5,10 @@ use windows_sys::Win32::{
     Security::Credentials::*,
 };
 
+pub fn label() -> &'static str {
+    "Windows"
+}
+
 fn key(server: &str) -> Vec<u16> {
     let (origin, path) = server[8..].split_once('/').unwrap_or((&server[8..], ""));
     let suffix: String = path.bytes().map(|b| format!("{b:02x}")).collect();
