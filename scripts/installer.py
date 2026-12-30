@@ -20,7 +20,7 @@ def build(folder):
         archive.extractall(folder)
     bootstrapper = folder / "MicrosoftEdgeWebview2Setup.exe"
     urllib.request.urlretrieve("https://go.microsoft.com/fwlink/p/?LinkId=2124703", bootstrapper)
-    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+    subprocess.run([shutil.which("pwsh.exe") or "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                     "$s = Get-AuthenticodeSignature -LiteralPath $env:SCOPE_BOOTSTRAPPER\n"
                     "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "
                     "'(^|, )O=Microsoft Corporation(,|$)') {throw 'Expected signed Microsoft WebView2 setup'}"],
