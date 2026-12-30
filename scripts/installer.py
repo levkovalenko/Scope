@@ -1,4 +1,5 @@
 """Package the verified portable files, then exercise the real installer on Windows."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -45,6 +46,16 @@ def verify(folder):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", action="store_true", help="Run the real installer on a clean Windows test account")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         build(Path(work))
-        verify(Path(work))
+        if args.verify:
+            import winreg
+            key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\levkovalenko.Scope_is1"
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key):
+                    raise RuntimeError("Run installer tests on an account without Scope installed")
+            except FileNotFoundError:
+                verify(Path(work))

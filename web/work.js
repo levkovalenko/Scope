@@ -937,7 +937,9 @@ function connections(ids) {
         a = N[e.a],
         b = N[e.b];
       return (
-        '<div class="note"><strong>' +
+        '<div class="note">' +
+        relationChip(edgeFamily(e)) +
+        ' <strong>' +
         esc(a.name) +
         ' → ' +
         esc(b.name) +
@@ -956,6 +958,11 @@ function connections(ids) {
         esc(proofNames[e.proof] || e.proof) +
         '</small>' +
         typeEvidence(e) +
+        '<details class="edgeSource" data-line-id="' +
+        i +
+        '"><summary>Строка ' +
+        e.line +
+        ' в исходнике</summary><code></code></details>' +
         '<div class="row">' +
         btn(
           e.kind === 'call' ? 'Место вызова' : e.kind === 'type' ? 'Место ссылки' : 'Место импорта',
@@ -980,6 +987,28 @@ function connections(ids) {
         'L' + e.line,
       ].join(' ');
     },
+  );
+  // Read only explicitly expanded excerpts. Never render project code as markup.
+  $('listBody').addEventListener(
+    'toggle',
+    async (event) => {
+      const row = event.target;
+      if (!row.open || !row.matches('.edgeSource')) return;
+      const code = row.querySelector('code');
+      if (code.textContent) return;
+      const e = E[+row.dataset.lineId],
+        id = N[e.a].file,
+        original = F[id].origin ?? id;
+      code.textContent = 'Загрузка…';
+      try {
+        const file = snapshot ? snapshot.details[original] : await request('/file/' + original);
+        code.textContent =
+          file.source.split(/\r?\n/, e.line)[e.line - 1]?.slice(0, 1800) || 'Строка недоступна';
+      } catch {
+        code.textContent = 'Не удалось прочитать строку';
+      }
+    },
+    true,
   );
 }
 function pathsDialog(forward) {
@@ -1034,6 +1063,7 @@ function setOrbit(on) {
   $('modeComponents').classList.toggle('selectedMode', !orbit && layers.architecture);
   $('modeOrbit').classList.toggle('selectedMode', orbit);
   $('neighbors').hidden = orbit;
+  $('density').hidden = orbit;
   $('orbit').hidden = !orbit;
   $('plane').style.visibility = orbit ? 'hidden' : '';
   $('tooltip').hidden = true;
@@ -1053,7 +1083,7 @@ function neighborhood() {
   if (!orbit || !N[chosen]) return;
   const type = $('type').value;
   let sides = [inspect.lists.in, inspect.lists.out].map((ids) =>
-    ids.filter((i) => !type || E[i].kind === type),
+    ids.filter((i) => !type || edgeFamily(E[i]) === type),
   );
   const fileGraph = N[chosen].kind === 'file' || N[chosen].file == null;
   const project = (v) => (fileGraph ? N[v].file : v);
@@ -1061,7 +1091,7 @@ function neighborhood() {
   if (depth > 1) {
     const adj = [new Map(), new Map()];
     E.forEach((e, i) => {
-      if (type && type !== e.kind) return;
+      if (type && type !== edgeFamily(e)) return;
       const a = project(e.a),
         b = project(e.b);
       if (a === b) return;
@@ -1183,7 +1213,8 @@ function drawOrbit() {
         cy = mid + (j - (subset.length - 1) / 2) * 12;
       const y1 = s ? cy : y,
         y2 = s ? y : cy;
-      paths += `<path d="M ${a} ${y1} C ${a + gutter * 0.57} ${y1} ${b - gutter * 0.57} ${y2} ${b - 4} ${y2}" stroke="${color}" fill="none" stroke-width="1.45" stroke-opacity=".72" ${depth > 1 ? 'stroke-dasharray="4 3"' : ''}/><path d="M ${b - 7} ${y2 - 4} l 7 4 -7 4Z" fill="${color}"/>`;
+      const ink = summarizeKinds(g.ids).style.color;
+      paths += `<path d="M ${a} ${y1} C ${a + gutter * 0.57} ${y1} ${b - gutter * 0.57} ${y2} ${b - 4} ${y2}" stroke="${ink}" fill="none" stroke-width="1.75" stroke-opacity=".72" ${depth > 1 ? 'stroke-dasharray="4 3"' : ''}/><path d="M ${b - 7} ${y2 - 4} l 7 4 -7 4Z" fill="${ink}"/>`;
       let text = m.file != null && m.kind !== 'file' ? fullname(m) : m.name;
       let sub = m.kind === 'file' ? m.path.split('/').slice(0, -1).join('/') || './' : m.path;
       if (depth > 1) {

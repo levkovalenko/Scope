@@ -51,7 +51,7 @@ jobs:
       - name: Install, upgrade, run and uninstall the Windows setup
         env:
           PYTHONUTF8: '1'
-        run: python scripts/installer.py
+        run: python scripts/installer.py --verify
       - name: Save tested archive
         if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Scope v')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

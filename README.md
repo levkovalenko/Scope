@@ -4,13 +4,15 @@
 
 Локальная карта кода и инструмент для ревью. Приближайте каталоги до файлов и методов. Переходите по связи к конкретной строке, проверяйте её в контексте всего файла и оставляйте замечания.
 
-[**Скачать для Windows x64**](https://github.com/levkovalenko/Scope/releases) · [Руководство](docs/wiki/Home.md) · [Задачи](https://github.com/levkovalenko/Scope/issues) · [Как внести изменения](CONTRIBUTING.md)
+[**Установщик Windows x64**](https://github.com/levkovalenko/Scope/releases/download/v0.6.1/Scope-0.6.1-Setup.exe) · [Все сборки](https://github.com/levkovalenko/Scope/releases) · [Руководство](docs/wiki/Home.md) · [Задачи](https://github.com/levkovalenko/Scope/issues) · [Как внести изменения](CONTRIBUTING.md)
 
-![Обсуждение диапазона строк с ответом прямо в Diff](docs/assets/review.png)
+![Связи внутри каталога src самого Scope](docs/assets/routes-after.png)
+
+Выберите один блок, затем щёлкните по второму с Shift. Откроются прямые связи между ними с разбивкой по файлам, типам и направлениям. [Сравнение блоков](docs/assets/compare.png) · [Карта до и после](docs/wiki/Guide.md#сравнение-раскладок) · [Обсуждение в Diff](docs/assets/review.png)
 
 ## Попробовать за минуту
 
-1. Распакуйте архив целиком и запустите `scope-map.exe`. Нужен Microsoft Edge WebView2 Runtime. Для сравнения веток нужен Git. Предварительная сборка без цифровой подписи.
+1. Запустите `Scope-0.6.1-Setup.exe`. Scope установится для текущего пользователя и появится в меню «Пуск». Анализаторы входят в установщик. При отсутствии WebView2 для его загрузки нужен интернет. Для сравнения веток нужен Git. Сборка без цифровой подписи, возможен запрос SmartScreen.
 2. Откройте `sample`. Нажмите `/` и найдите `Tariff.evaluate`. Проверьте, что происходит, когда цена отсутствует.
 3. Протяните плюс от строки 10 до строки 12. Напишите комментарий под кодом и нажмите Ctrl + Enter. Ответьте в той же ветке, затем нажмите «Решить».
 
@@ -18,7 +20,7 @@
 
 **Два примера без установки**
 
-Скачайте [учебное ревью](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.6.0-Demo.html) и откройте «Циклы · +1» внизу карты. Нажмите на первый шаг и обсудите новый импорт на строке 4. Для проверки межъязыковых связей откройте [карту самого Scope](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.6.0-Self.html) и найдите `app.js:kernel`. Оба HTML работают локально. [Видео разбора Django](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.4.0-Django.mp4) показывает предыдущую версию карты.
+Скачайте [учебное ревью](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.6.1-Demo.html) и откройте «Циклы · +1» внизу карты. Нажмите на первый шаг и обсудите новый импорт на строке 4. Для проверки межъязыковых связей откройте [карту самого Scope](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.6.1-Self.html) и найдите `app.js:kernel`. Оба HTML работают локально. [Видео разбора Django](https://github.com/levkovalenko/Scope/raw/refs/heads/master/docs/assets/Scope-0.4.0-Django.mp4) показывает предыдущую версию карты.
 
 ## Возможности
 
